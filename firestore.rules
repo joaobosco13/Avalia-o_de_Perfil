@@ -1,0 +1,135 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// Collection assessments (ID: 4..64 chars matching ^[a-zA-Z0-9_-]+$) -> fields:
+//   - ownerId: string (required, immutable, 1..128 chars, equals request.auth.uid)
+//   - status: string (required, enum 'in_progress' | 'completed')
+//   - stepIndex: int (required, 0..17)
+//   - answeredCount: int (required, 0..74)
+//   - participant: map (required, exact keys: name <=120, email <=160, role <=120)
+//   - answersJson: string (required, <=8000 chars)
+//   - summary: map (required, exact keys: cultureQuadrant <=140, m1External 0..100, m1Flexibility 0..100,
+//       m2Average 0..100, m3Score 0..100, m3Profile <=120, m4Score 0..100, top3 <=240, development2 <=200)
+//   - reportSnapshot: string (required, <=60000 chars; empty when in_progress, non-empty when completed)
+//   - createdAt: string (required, immutable, 10..40 chars ISO timestamp)
+//   - updatedAt: string (required, 10..40 chars ISO timestamp)
+//   - completedAt: string (required, empty when in_progress, 10..40 chars when completed)
+//
+// Access Matrix:
+// Collection assessments ->
+//   - get, list: owner only (isAuthenticated() && resource.data.ownerId == request.auth.uid)
+//   - create: authenticated user creating own doc (request.resource.data.ownerId == request.auth.uid && isValidAssessment)
+//   - update: owner only (resource.data.ownerId == request.auth.uid && immutable ['ownerId', 'createdAt'] && isValidAssessment)
+//   - delete: owner only (resource.data.ownerId == request.auth.uid)
+// All other collections and paths -> deny all.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidScore(val) {
+      return val is number && val >= 0 && val <= 100;
+    }
+
+    function isValidAssessmentId(docId) {
+      return docId is string && docId.size() >= 4 && docId.size() <= 64
+        && docId.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidParticipant(p) {
+      return p is map
+        && p.keys().hasAll(['name', 'email', 'role'])
+        && p.keys().hasOnly(['name', 'email', 'role'])
+        && p.name is string && p.name.size() <= 120
+        && p.email is string && p.email.size() <= 160
+        && p.role is string && p.role.size() <= 120;
+    }
+
+    function isValidSummary(s) {
+      return s is map
+        && s.keys().hasAll([
+          'cultureQuadrant', 'm1External', 'm1Flexibility', 'm2Average',
+          'm3Score', 'm3Profile', 'm4Score', 'top3', 'development2'
+        ])
+        && s.keys().hasOnly([
+          'cultureQuadrant', 'm1External', 'm1Flexibility', 'm2Average',
+          'm3Score', 'm3Profile', 'm4Score', 'top3', 'development2'
+        ])
+        && s.cultureQuadrant is string && s.cultureQuadrant.size() <= 140
+        && isValidScore(s.m1External)
+        && isValidScore(s.m1Flexibility)
+        && isValidScore(s.m2Average)
+        && isValidScore(s.m3Score)
+        && s.m3Profile is string && s.m3Profile.size() <= 120
+        && isValidScore(s.m4Score)
+        && s.top3 is string && s.top3.size() <= 240
+        && s.development2 is string && s.development2.size() <= 200;
+    }
+
+    function isValidStatusConsistency(data) {
+      return (data.status == 'in_progress'
+          && data.reportSnapshot.size() == 0
+          && data.completedAt.size() == 0)
+        || (data.status == 'completed'
+          && data.reportSnapshot.size() > 0
+          && data.completedAt.size() >= 10
+          && data.completedAt.size() <= 40);
+    }
+
+    function isValidAssessment(data) {
+      return data.keys().hasAll([
+          'ownerId', 'status', 'stepIndex', 'answeredCount',
+          'participant', 'answersJson', 'summary', 'reportSnapshot',
+          'createdAt', 'updatedAt', 'completedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'status', 'stepIndex', 'answeredCount',
+          'participant', 'answersJson', 'summary', 'reportSnapshot',
+          'createdAt', 'updatedAt', 'completedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.status in ['in_progress', 'completed']
+        && data.stepIndex is int && data.stepIndex >= 0 && data.stepIndex <= 17
+        && data.answeredCount is int && data.answeredCount >= 0 && data.answeredCount <= 74
+        && isValidParticipant(data.participant)
+        && data.answersJson is string && data.answersJson.size() <= 8000
+        && isValidSummary(data.summary)
+        && data.reportSnapshot is string && data.reportSnapshot.size() <= 60000
+        && data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 40
+        && data.completedAt is string && data.completedAt.size() <= 40
+        && isValidStatusConsistency(data);
+    }
+
+    match /assessments/{assessmentId} {
+      allow get, list: if isDocOwner();
+
+      allow create: if isAuthenticated()
+        && isValidAssessmentId(assessmentId)
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidAssessment(request.resource.data);
+
+      allow update: if isDocOwner()
+        && isValidAssessmentId(assessmentId)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && isValidAssessment(request.resource.data);
+
+      allow delete: if isDocOwner();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

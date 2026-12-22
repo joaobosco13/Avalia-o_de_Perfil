@@ -1,0 +1,19 @@
+{
+  "name": "avaliacao-perfil-comportamental",
+  "version": "1.1.0",
+  "description": "Plataforma web (SPA) de Avaliação Comportamental e Cultural em 4 módulos com persistência em banco de dados, Dashboard Analítico e Relatório em PDF A4.",
+  "main": "server.js",
+  "scripts": {
+    "build": "bun build src/firebase-client.js --outfile=js/firebase-bundle.js --target=browser --format=iife --minify",
+    "start": "node server.js",
+    "dev": "node server.js",
+    "test:scoring": "node tests/verify-scoring.js"
+  },
+  "dependencies": {
+    "html2canvas": "^1.4.1",
+    "jspdf": "^2.5.2"
+  },
+  "devDependencies": {
+    "firebase": "^13.5.1"
+  }
+}

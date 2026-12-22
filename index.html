@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Perfil &amp; Cultura — Avaliação Comportamental e Cultural</title>
+  <meta
+    name="description"
+    content="Plataforma profissional de Avaliação Comportamental e Cultural em 4 módulos com dashboard analítico, histórico salvo e relatório completo em PDF A4."
+  />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+    rel="stylesheet"
+  />
+
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div id="app-root" class="app-shell">
+    <!-- Topbar sóbria de produto SaaS (56px, alinhamento contínuo, sem ruído visual) -->
+    <header class="topbar no-print" role="banner">
+      <div class="container topbar-inner">
+        <div class="topbar-left">
+          <button type="button" id="brand-home-btn" class="brand-lockup" aria-label="Ir para o início">
+            <span class="brand-mark-svg" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+                <rect x="2" y="2" width="20" height="20" rx="5" fill="#0F172A" />
+                <path d="M12 6.5A5.5 5.5 0 0 1 17.5 12H12V6.5Z" fill="#38BDF8" />
+                <path d="M17.5 12A5.5 5.5 0 0 1 12 17.5V12H17.5Z" fill="#34D399" />
+                <path d="M12 17.5A5.5 5.5 0 0 1 6.5 12H12V17.5Z" fill="#FBBF24" />
+                <circle cx="12" cy="12" r="2.2" fill="#0F172A" />
+              </svg>
+            </span>
+            <span class="brand-name">Perfil &amp; Cultura</span>
+          </button>
+
+          <nav id="primary-nav" class="primary-nav" aria-label="Navegação principal"></nav>
+        </div>
+
+        <div id="nav-context-actions" class="topbar-actions"></div>
+      </div>
+
+      <!-- Barra de progresso contínua (Gradiente de Meta) exibida apenas durante a avaliação -->
+      <div id="global-progress-bar-wrap" class="wizard-progress-bar hidden" aria-live="polite">
+        <div class="progress-hairline-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="global-progressbar">
+          <div class="progress-hairline-fill" id="global-progress-fill" style="width: 0%;"></div>
+        </div>
+        <div class="container wizard-progress-meta">
+          <ol class="module-breadcrumb" id="module-stepper" aria-label="Módulos da avaliação"></ol>
+          <div class="progress-right-stats">
+            <span id="progress-module-label" class="sr-only">Módulo 1 de 4</span>
+            <span id="progress-count-label" class="progress-stats-text">0 de 74</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Banner de fallback para autenticação em iframe/popup bloqueado -->
+    <div id="auth-fallback-banner" class="auth-fallback-wrap hidden no-print" role="alert"></div>
+
+    <!-- Conteúdo dinâmico da SPA -->
+    <main id="main-content" class="main-content" role="main"></main>
+
+    <!-- Rodapé discreto e limpo -->
+    <footer class="site-footer no-print" role="contentinfo">
+      <div class="container site-footer-inner">
+        <span>Avaliação Comportamental e Cultural · Uso exclusivo para autoconhecimento e desenvolvimento profissional.</span>
+        <span class="footer-note">Respostas privadas por conta autenticada.</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Região de toast único/limpo -->
+  <div id="toast-region" class="toast-region no-print" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Bibliotecas de exportação PDF -->
+  <script
+    src="vendor/html2canvas.min.js"
+    defer
+    onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js';s.defer=true;document.head.appendChild(s);"
+  ></script>
+  <script
+    src="vendor/jspdf.umd.min.js"
+    defer
+    onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';s.defer=true;document.head.appendChild(s);"
+  ></script>
+
+  <!-- Módulos da aplicação -->
+  <script src="js/firebase-bundle.js" defer></script>
+  <script src="data/assessment-data.js" defer></script>
+  <script src="js/scoring.js" defer></script>
+  <script src="js/charts.js" defer></script>
+  <script src="js/pdf-export.js" defer></script>
+  <script src="js/app.js" defer></script>
+</body>
+</html>

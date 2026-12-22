@@ -1,0 +1,109 @@
+{
+  "entities": {
+    "Assessment": {
+      "title": "Assessment",
+      "description": "Avaliação comportamental e cultural completa ou em andamento de um participante, contendo respostas serializadas dos 4 módulos, contagem de progresso, resumo executivo e snapshot completo do relatório.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID do usuário autenticado no Firebase Auth (proprietário imutável do registro).",
+          "maxLength": 128
+        },
+        "status": {
+          "type": "string",
+          "description": "Estado da avaliação: in_progress ou completed.",
+          "enum": ["in_progress", "completed"]
+        },
+        "stepIndex": {
+          "type": "integer",
+          "description": "Índice da etapa atual no assistente de preenchimento (0 a 17)."
+        },
+        "answeredCount": {
+          "type": "integer",
+          "description": "Quantidade total de questões respondidas (0 a 74)."
+        },
+        "participant": {
+          "type": "object",
+          "description": "Dados opcionais do participante usados no cabeçalho do relatório.",
+          "properties": {
+            "name": { "type": "string", "maxLength": 120 },
+            "email": { "type": "string", "maxLength": 160 },
+            "role": { "type": "string", "maxLength": 120 }
+          },
+          "required": ["name", "email", "role"]
+        },
+        "answersJson": {
+          "type": "string",
+          "description": "Respostas originais dos 4 módulos (m1, m2, m3, m4) serializadas em JSON com tamanho estritamente limitado.",
+          "maxLength": 8000
+        },
+        "summary": {
+          "type": "object",
+          "description": "Resumo executivo calculado para exibição rápida no histórico de relatórios.",
+          "properties": {
+            "cultureQuadrant": { "type": "string", "maxLength": 140 },
+            "m1External": { "type": "number" },
+            "m1Flexibility": { "type": "number" },
+            "m2Average": { "type": "number" },
+            "m3Score": { "type": "number" },
+            "m3Profile": { "type": "string", "maxLength": 120 },
+            "m4Score": { "type": "number" },
+            "top3": { "type": "string", "maxLength": 240 },
+            "development2": { "type": "string", "maxLength": 200 }
+          },
+          "required": [
+            "cultureQuadrant",
+            "m1External",
+            "m1Flexibility",
+            "m2Average",
+            "m3Score",
+            "m3Profile",
+            "m4Score",
+            "top3",
+            "development2"
+          ]
+        },
+        "reportSnapshot": {
+          "type": "string",
+          "description": "Snapshot JSON completo do relatório calculado (vazio enquanto in_progress).",
+          "maxLength": 60000
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp ISO-8601 de criação do registro (imutável).",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Timestamp ISO-8601 da última atualização.",
+          "maxLength": 40
+        },
+        "completedAt": {
+          "type": "string",
+          "description": "Timestamp ISO-8601 de conclusão da avaliação (ou string vazia se em andamento).",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "ownerId",
+        "status",
+        "stepIndex",
+        "answeredCount",
+        "participant",
+        "answersJson",
+        "summary",
+        "reportSnapshot",
+        "createdAt",
+        "updatedAt",
+        "completedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/assessments/{assessmentId}": {
+      "schema": "Assessment",
+      "description": "Coleção principal contendo as respostas dos 4 módulos e os relatórios gerados, com isolamento estrito por proprietário (ownerId == request.auth.uid)."
+    }
+  }
+}
