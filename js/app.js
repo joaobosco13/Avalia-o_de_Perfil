@@ -1194,7 +1194,7 @@
               <p>${escapeHtml(item.rightText)}</p>
             </div>
           </div>
-          <div class="segmented-scale" role="radiogroup" aria-label="Preferência entre cenário A e cenário B">
+          <div class="segmented-scale segmented-scale-bipolar" role="radiogroup" aria-label="Preferência entre cenário A e cenário B">
             ${DATA.module1.scaleLabels
               .map(
                 (opt) => `
@@ -1226,7 +1226,7 @@
             <span class="question-status-slot">${statusHtml}</span>
           </div>
           <p class="likert-text">${escapeHtml(item.text)}</p>
-          <div class="segmented-scale" role="radiogroup" aria-label="${escapeHtml(item.text)}">
+          <div class="segmented-scale segmented-scale-likert" role="radiogroup" aria-label="${escapeHtml(item.text)}">
             ${DATA.module2.likertLabels
               .map(
                 (opt) => `
@@ -1365,7 +1365,7 @@
       }
       saveLocalDraft();
       render();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo(0, 0);
     });
 
     document.getElementById('btn-next-step').addEventListener('click', async () => {
@@ -1394,14 +1394,14 @@
           state.view = 'results';
           saveLocalDraft();
           render();
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          window.scrollTo(0, 0);
           await persistCurrentAssessment({ status: 'completed', results });
         } else {
           state.view = 'locked';
           state.submissionState = 'submitting';
           saveLocalDraft();
           render();
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          window.scrollTo(0, 0);
           await submitCompletedCandidateAssessment(results);
         }
       } else {
@@ -1411,7 +1411,7 @@
           persistCurrentAssessment({ status: 'in_progress', silent: true });
         }
         render();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        window.scrollTo(0, 0);
       }
     });
   }
@@ -2348,6 +2348,7 @@
   }
 
   function render() {
+    document.body.classList.toggle('view-assessment', state.view === 'assessment');
     renderTopNav();
     if (state.view === 'assessment') {
       renderAssessmentStep();

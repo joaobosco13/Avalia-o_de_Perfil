@@ -64,6 +64,7 @@ html {
   scroll-behavior: smooth;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
 }
 
 body {
@@ -74,6 +75,7 @@ body {
   color: var(--ink-900);
   background: var(--canvas);
   font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  overflow-x: clip;
 }
 
 h1, h2, h3, h4, h5 {
@@ -2530,13 +2532,152 @@ input {
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 768px) {
   .container {
     padding: 0 16px;
   }
 
   .main-content {
-    padding: 24px 0 48px;
+    padding: 20px 0 48px;
+  }
+
+  /* Topbar adaptada para celular (2 linhas limpas sem corte horizontal) */
+  .topbar-inner {
+    height: auto;
+    min-height: 52px;
+    padding: 10px 0;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+
+  .topbar-left {
+    display: contents;
+  }
+
+  .brand-lockup {
+    order: 1;
+    padding: 2px 0;
+  }
+
+  .topbar-actions {
+    order: 2;
+    margin-left: auto;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .topbar-actions .btn {
+    min-height: 34px;
+    padding: 0 10px;
+    font-size: 12.5px;
+    gap: 6px;
+  }
+
+  .primary-nav {
+    order: 3;
+    width: 100%;
+    padding-top: 8px;
+    border-top: 1px solid var(--line-subtle);
+    gap: 6px;
+  }
+
+  body.view-assessment .primary-nav {
+    display: none;
+  }
+
+  .nav-tab {
+    flex: 1;
+    justify-content: center;
+    min-height: 38px;
+    padding: 6px 10px;
+    font-size: 13px;
+  }
+
+  /* Barra de progresso do questionário no celular */
+  .wizard-progress-meta {
+    min-height: 36px;
+    padding: 6px 0;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .module-breadcrumb {
+    gap: 8px;
+  }
+
+  .crumb-dot {
+    width: 20px;
+    height: 20px;
+    font-size: 10.5px;
+  }
+
+  .crumb-label {
+    display: none;
+  }
+
+  .progress-stats-text {
+    font-size: 11.5px;
+  }
+
+  /* Tela inicial no celular */
+  .home-layout {
+    gap: 24px;
+  }
+
+  .home-title {
+    font-size: 26px;
+    max-width: none;
+  }
+
+  .home-lead {
+    font-size: 14.5px;
+    margin-bottom: 18px;
+  }
+
+  .home-specs {
+    gap: 14px 20px;
+    margin-bottom: 22px;
+  }
+
+  .module-row {
+    grid-template-columns: 28px 1fr;
+    gap: 4px 10px;
+    padding: 14px 0;
+  }
+
+  .module-row-meta {
+    grid-column: 2;
+    padding-top: 2px;
+  }
+
+  .start-card {
+    padding: 20px 18px;
+  }
+
+  .form-input {
+    height: 46px;
+    font-size: 16px;
+  }
+
+  /* Assistente de perguntas no celular */
+  .wizard-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    margin-bottom: 16px;
+  }
+
+  .wizard-head h1 {
+    font-size: 20px;
+  }
+
+  .wizard-head p {
+    font-size: 13.5px;
+  }
+
+  .question-row {
+    padding: 18px 16px;
   }
 
   .bipolar-pair,
@@ -2547,22 +2688,113 @@ input {
     grid-template-columns: 1fr;
   }
 
-  .report-section,
-  .question-row {
-    padding: 20px;
+  .bipolar-pair {
+    gap: 10px;
+    margin-bottom: 14px;
   }
 
-  .segmented-scale {
+  .bipolar-side {
+    padding: 11px 12px;
+  }
+
+  .bipolar-side p {
+    font-size: 13.5px;
+  }
+
+  .segmented-scale-bipolar {
     gap: 5px;
   }
 
-  .scale-btn {
-    min-height: 50px;
-    padding: 6px 3px;
+  .segmented-scale-bipolar .scale-btn {
+    min-height: 54px;
+    padding: 6px 2px;
   }
 
-  .scale-btn-text {
+  .segmented-scale-bipolar .scale-btn-text {
     font-size: 10px;
+  }
+
+  /* Módulo 2 (Likert): transforma em lista vertical confortável ao toque no celular */
+  .segmented-scale-likert {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .segmented-scale-likert .scale-btn {
+    min-height: 48px;
+    padding: 10px 14px;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 12px;
+    text-align: left;
+  }
+
+  .segmented-scale-likert .scale-btn-num {
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    background: var(--canvas);
+    border: 1px solid var(--line-strong);
+    display: inline-grid;
+    place-items: center;
+    font-size: 12.5px;
+    flex-shrink: 0;
+  }
+
+  .segmented-scale-likert .scale-btn.is-selected .scale-btn-num {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #FFFFFF;
+  }
+
+  .segmented-scale-likert .scale-btn-text {
+    font-size: 13.8px;
+    font-weight: 500;
+    line-height: 1.3;
+  }
+
+  .likert-text {
+    font-size: 15px;
+    margin-bottom: 14px;
+  }
+
+  .scenario-heading {
+    font-size: 15.5px;
+  }
+
+  .scenario-prompt {
+    font-size: 14px;
+    margin-bottom: 14px;
+  }
+
+  .choice-btn {
+    padding: 12px;
+    gap: 10px;
+    font-size: 13.8px;
+  }
+
+  /* Dashboard de resultados e telas de bloqueio no celular */
+  .report-section {
+    padding: 20px 16px;
+  }
+
+  .lock-card-body,
+  .lock-evaluator-zone {
+    padding: 22px 18px;
+  }
+
+  .lock-card h1 {
+    font-size: 20px;
+  }
+
+  .report-header {
+    gap: 14px;
+    padding-bottom: 18px;
+    margin-bottom: 18px;
+  }
+
+  .report-header-actions {
+    width: 100%;
   }
 
   .metrics-band {
@@ -2578,12 +2810,81 @@ input {
     border-bottom: none;
   }
 
-  .module-breadcrumb {
+  .site-footer-inner {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .data-table-wrap,
+  .history-table-wrap {
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+@media (max-width: 540px) {
+  .wizard-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
     gap: 10px;
   }
 
-  .crumb-label {
+  .wizard-actions .btn {
+    width: 100%;
+    min-height: 46px;
+  }
+
+  .mode-switcher {
+    width: 100%;
+    flex-direction: column;
+  }
+
+  .mode-tab {
+    width: 100%;
+    text-align: center;
+    padding: 10px 12px;
+  }
+
+  .section-head {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .section-score-figure {
+    text-align: left;
+  }
+
+  .axis-head {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .axis-poles {
+    margin-bottom: 42px;
+  }
+
+  .axis-pole {
+    font-size: 11.5px;
+  }
+
+  .axis-mid-label {
     display: none;
+  }
+
+  .risk-zones {
+    font-size: 10.5px;
+    margin-bottom: 50px;
+    gap: 4px;
+  }
+
+  .lock-actions-row .btn,
+  .report-closing .report-header-actions .btn {
+    width: 100%;
+  }
+
+  .toast-region {
+    left: 16px;
+    right: 16px;
+    bottom: 14px;
   }
 }
 
