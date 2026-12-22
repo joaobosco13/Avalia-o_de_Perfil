@@ -349,10 +349,11 @@
     if (!CLOUD) return;
     try {
       await CLOUD.logout();
-      showToast('Sessão encerrada.');
-      if (state.view === 'results') {
-        state.view = 'locked';
-      }
+      currentResults = null;
+      savedAssessments = [];
+      state = createEmptyState();
+      clearLocalDraft();
+      showToast('Sessão encerrada com segurança.');
       render();
     } catch {
       showToast('Erro ao encerrar sessão.');
@@ -1058,13 +1059,19 @@
             </form>
 
             <div class="start-card-footnote">
-              <div>
-                <button type="button" class="btn-link-quiet" id="btn-fill-demo">
-                  Preencher com dados de exemplo
-                </button>
-              </div>
+              ${
+                evalAuth
+                  ? `
+                    <div>
+                      <button type="button" class="btn-link-quiet" id="btn-fill-demo">
+                        Preencher com dados de exemplo (teste do avaliador)
+                      </button>
+                    </div>
+                  `
+                  : ''
+              }
               <p class="privacy-line">
-                Ao finalizar os 4 módulos, suas respostas são enviadas com confidencialidade ao avaliador responsável. A visualização do relatório é restrita.
+                Ao finalizar os 4 módulos, suas respostas são enviadas com confidencialidade ao avaliador responsável. A visualização do relatório é exclusiva do avaliador.
               </p>
             </div>
           </aside>
@@ -1094,7 +1101,7 @@
       syncParticipantInputs();
       state.view = 'assessment';
       render();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo(0, 0);
     });
 
     const openResBtn = document.getElementById('btn-open-results-welcome');
@@ -1103,7 +1110,7 @@
         syncParticipantInputs();
         state.view = isEvaluator() ? 'results' : 'locked';
         render();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        window.scrollTo(0, 0);
       });
     }
 
@@ -1114,37 +1121,36 @@
         clearLocalDraft();
         state.view = 'assessment';
         render();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        window.scrollTo(0, 0);
       });
     }
 
-    document.getElementById('btn-fill-demo').addEventListener('click', () => {
-      const preset = DATA.demoPreset;
-      const evalMode = isEvaluator();
-      state = {
-        ...createEmptyState(),
-        view: evalMode ? 'results' : 'locked',
-        submissionState: evalMode ? 'idle' : 'demo_local',
-        stepIndex: STEPS.length - 1,
-        participant: { ...preset.participant },
-        answers: {
-          m1: { ...preset.m1 },
-          m2: { ...preset.m2 },
-          m3: { ...preset.m3 },
-          m4: { ...preset.m4 }
-        },
-        completedAt: new Date().toISOString()
-      };
-      activeClusterFilter = 'all';
-      saveLocalDraft();
-      render();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      showToast(
-        evalMode
-          ? 'Perfil de exemplo carregado no painel do avaliador.'
-          : 'Respostas de exemplo preenchidas. Entre como avaliador para desbloquear o resultado.'
-      );
-    });
+    const demoBtn = document.getElementById('btn-fill-demo');
+    if (demoBtn && evalAuth) {
+      demoBtn.addEventListener('click', () => {
+        if (!isEvaluator()) return;
+        const preset = DATA.demoPreset;
+        state = {
+          ...createEmptyState(),
+          view: 'results',
+          submissionState: 'idle',
+          stepIndex: STEPS.length - 1,
+          participant: { ...preset.participant },
+          answers: {
+            m1: { ...preset.m1 },
+            m2: { ...preset.m2 },
+            m3: { ...preset.m3 },
+            m4: { ...preset.m4 }
+          },
+          completedAt: new Date().toISOString()
+        };
+        activeClusterFilter = 'all';
+        saveLocalDraft();
+        render();
+        window.scrollTo(0, 0);
+        showToast('Perfil de exemplo carregado no painel do avaliador.');
+      });
+    }
 
     if (evalAuth) {
       bindHistoryBlockEvents();
@@ -2376,13 +2382,18 @@
     if (CLOUD) {
       CLOUD.onAuthChange((user) => {
         currentUser = user;
+        if (!isEvaluator()) {
+          currentResults = null;
+          state.loadedReportSnapshot = null;
+          savedAssessments = [];
+        }
         // Se o avaliador acabar de autenticar na tela bloqueada, desbloqueia imediatamente o relatório
         if (state.view === 'locked' && isEvaluator() && countAnswered() >= TOTAL_QUESTIONS) {
           state.view = 'results';
           render();
           return;
         }
-        // Se saiu da conta enquanto via resultados, bloqueia imediatamente
+        // Se não for o avaliador enquanto via resultados, bloqueia imediatamente
         if (state.view === 'results' && !isEvaluator()) {
           state.view = 'locked';
           render();
