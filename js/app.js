@@ -222,6 +222,7 @@
   let isSavingCloud = false;
   let currentResults = null;
   let activeClusterFilter = 'all';
+  let activeReportMode = 'simplified'; // 'simplified' | 'complete'
 
   function isEvaluator() {
     return Boolean(CLOUD && typeof CLOUD.isEvaluator === 'function' && CLOUD.isEvaluator());
@@ -687,17 +688,20 @@
 
     if (state.view === 'results' && isEvaluator()) {
       progressWrap.classList.add('hidden');
+      const isSimple = activeReportMode === 'simplified';
       actionsEl.innerHTML = `
         <button type="button" class="btn btn-secondary" id="nav-retake-btn">Nova avaliação</button>
         <button type="button" class="btn btn-primary" id="nav-download-pdf-btn">
           ${ICONS.download}
-          <span>Baixar PDF</span>
+          <span>${isSimple ? 'PDF simplificado' : 'PDF completo'}</span>
         </button>
         ${buildAccountControlsHtml()}
       `;
       bindAccountControls();
       document.getElementById('nav-retake-btn').addEventListener('click', confirmResetAssessment);
-      document.getElementById('nav-download-pdf-btn').addEventListener('click', handlePdfDownload);
+      document
+        .getElementById('nav-download-pdf-btn')
+        .addEventListener('click', isSimple ? handleSimplifiedPdfDownload : handlePdfDownload);
     }
   }
 
@@ -1573,6 +1577,201 @@
       .join('');
   }
 
+  function renderSimplifiedSectionsHtml(simp) {
+    return `
+      <div class="report-sections">
+        <section class="report-section" aria-labelledby="simple-main-heading">
+          <div class="section-head">
+            <div>
+              <div class="section-index">Leitura rápida · Linguagem simples</div>
+              <h2 id="simple-main-heading">Resumo prático do perfil profissional</h2>
+              <p>${escapeHtml(simp.summaryLine)}</p>
+            </div>
+          </div>
+
+          <div class="simple-summary-grid">
+            <div class="simple-highlight-card">
+              <div class="simple-kicker">Tipo de profissional mais indicado</div>
+              <div class="simple-highlight-top">
+                <h3>${escapeHtml(simp.primaryTrack.name)}</h3>
+                <span class="simple-level-pill tabular" style="background:${simp.primaryTrack.color};">
+                  ${simp.primaryTrack.scoreFormatted} / 100
+                </span>
+              </div>
+              <p>${escapeHtml(simp.primaryTrack.plainDescription)}</p>
+              <div class="simple-roles-line">
+                <div><strong>Cargos parecidos:</strong> ${escapeHtml(simp.primaryTrack.exampleRoles)}</div>
+                <div style="margin-top:4px;"><strong>Segunda área forte:</strong> ${escapeHtml(simp.secondaryTrack.name)} (${simp.secondaryTrack.scoreFormatted})</div>
+              </div>
+            </div>
+
+            <div class="simple-highlight-card">
+              <div class="simple-kicker">Nível profissional estimado</div>
+              <div class="simple-highlight-top">
+                <h3>${escapeHtml(simp.seniority.level)}</h3>
+                <span class="simple-level-pill" style="background:${simp.seniority.color};">
+                  ${escapeHtml(simp.seniority.badge)}
+                </span>
+              </div>
+              <p style="font-weight:600;color:var(--ink-900);">${escapeHtml(simp.seniority.headline)}</p>
+              <p>${escapeHtml(simp.seniority.explanation)}</p>
+            </div>
+          </div>
+
+          <h3 style="font-size:16px;font-weight:700;margin-bottom:14px;">Afinidade com cada tipo de trabalho</h3>
+          <div class="simple-tracks-list">
+            ${simp.tracks
+              .map(
+                (t, idx) => `
+                  <div class="simple-track-row">
+                    <div class="simple-track-head">
+                      <span class="simple-track-title">
+                        <span class="swatch" style="background:${t.color};"></span>
+                        ${escapeHtml(t.name)}
+                        ${idx === 0 ? `<span class="simple-track-tag">Principal</span>` : ''}
+                        ${idx === 1 ? `<span class="simple-track-tag" style="background:var(--surface-muted);color:var(--ink-700);">Apoio</span>` : ''}
+                      </span>
+                      <strong class="tabular" style="font-size:14px;color:${t.color};">${t.scoreFormatted} / 100</strong>
+                    </div>
+                    <div class="thin-bar">
+                      <div class="thin-bar-fill" style="width:${t.score}%;background:${t.color};"></div>
+                    </div>
+                    <p class="simple-track-desc">${escapeHtml(t.plainDescription)}</p>
+                  </div>
+                `
+              )
+              .join('')}
+          </div>
+        </section>
+
+        <section class="report-section" aria-labelledby="simple-daily-heading">
+          <div class="section-head">
+            <div>
+              <div class="section-index">No dia a dia</div>
+              <h2 id="simple-daily-heading">Como essa pessoa costuma trabalhar</h2>
+              <p>Tradução direta das respostas sobre ambiente de trabalho, mudanças e convivência em grupo.</p>
+            </div>
+          </div>
+
+          <div class="simple-daily-grid">
+            <div class="simple-daily-item">
+              <h3>Ambiente em que rende melhor</h3>
+              <p>${escapeHtml(simp.workStyleSimple)}</p>
+            </div>
+            <div class="simple-daily-item">
+              <h3>Como lida com riscos e novidades</h3>
+              <p>${escapeHtml(simp.riskSimple)}</p>
+            </div>
+            <div class="simple-daily-item">
+              <h3>Como trabalha em equipe</h3>
+              <p>${escapeHtml(simp.teamSimple)}</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="report-section" aria-labelledby="simple-points-heading">
+          <div class="section-head">
+            <div>
+              <div class="section-index">Pontos práticos</div>
+              <h2 id="simple-points-heading">O que faz melhor e o que pode desenvolver</h2>
+              <p>Resumo direto sem termos técnicos para apoiar feedback, contratação e acompanhamento.</p>
+            </div>
+          </div>
+
+          <div class="insights-columns" style="margin-bottom:28px;">
+            <div>
+              <h3 class="insight-col-title">
+                <span class="insight-col-dot" style="background: var(--positive);"></span>
+                3 pontos mais fortes no dia a dia
+              </h3>
+              <ol class="insight-list">
+                ${simp.simpleStrengths
+                  .map(
+                    (item, idx) => `
+                      <li class="insight-item">
+                        <div class="insight-item-top">
+                          <span class="insight-item-name">
+                            <span class="swatch" style="background:${item.color}"></span>
+                            ${idx + 1}. ${escapeHtml(item.simpleLabel)}
+                          </span>
+                          <span class="insight-item-score" style="color:${item.color};">${item.scoreFormatted}</span>
+                        </div>
+                        <p>${escapeHtml(item.text)}</p>
+                      </li>
+                    `
+                  )
+                  .join('')}
+              </ol>
+            </div>
+
+            <div>
+              <h3 class="insight-col-title">
+                <span class="insight-col-dot" style="background: var(--caution);"></span>
+                2 pontos para desenvolver
+              </h3>
+              <ul class="insight-list">
+                ${simp.simpleImprovements
+                  .map(
+                    (item) => `
+                      <li class="insight-item">
+                        <div class="insight-item-top">
+                          <span class="insight-item-name">
+                            <span class="swatch" style="background:${item.color}"></span>
+                            ${escapeHtml(item.simpleLabel)}
+                          </span>
+                          <span class="insight-item-score" style="color:${item.color};">${item.scoreFormatted}</span>
+                        </div>
+                        <p>${escapeHtml(item.text)}</p>
+                      </li>
+                    `
+                  )
+                  .join('')}
+              </ul>
+            </div>
+          </div>
+
+          <h3 style="font-size:15.5px;font-weight:700;margin-bottom:14px;">Guia rápido para contratação e gestão</h3>
+          <div class="simple-guide-grid">
+            <div class="simple-guide-box">
+              <h4>Onde costuma render mais</h4>
+              <p>${escapeHtml(simp.practicalGuide.whereThrives)}</p>
+            </div>
+            <div class="simple-guide-box">
+              <h4>Como acompanhar melhor</h4>
+              <p>${escapeHtml(simp.practicalGuide.howToManage)}</p>
+            </div>
+            <div class="simple-guide-box">
+              <h4>Próximo passo de evolução</h4>
+              <p>${escapeHtml(simp.practicalGuide.nextStep)}</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="report-closing" aria-label="Aviso e exportação">
+          <p>${escapeHtml(simp.plainDisclaimer)}</p>
+          <div class="report-header-actions no-print">
+            <button
+              type="button"
+              class="btn btn-secondary ${state.savedToCloud ? 'hidden' : ''}"
+              id="btn-save-cloud-closing"
+            >
+              ${ICONS.bookmark}
+              <span>Salvar no painel</span>
+            </button>
+            <button type="button" class="btn btn-secondary" id="btn-download-pdf-closing">
+              ${ICONS.download}
+              <span>PDF completo (7 págs.)</span>
+            </button>
+            <button type="button" class="btn btn-primary" id="btn-download-simple-pdf-closing">
+              ${ICONS.download}
+              <span>Baixar PDF simplificado</span>
+            </button>
+          </div>
+        </section>
+      </div>
+    `;
+  }
+
   function renderResults() {
     if (!isEvaluator()) {
       state.view = 'locked';
@@ -1582,62 +1781,25 @@
     }
 
     const results = state.loadedReportSnapshot || SCORING.evaluateAll(state, DATA);
+    const simp =
+      results.simplified || SCORING.buildSimplifiedReport(results.m1, results.m2, results.m3, results.m4);
+    results.simplified = simp;
     currentResults = results;
+
     const dateStr = PDF.formatDateBR(results.evaluatedAt);
     const p = results.participant;
+    const isSimple = activeReportMode === 'simplified';
 
     const constructsMap = {};
     results.m2.constructs.forEach((c) => {
       constructsMap[c.id] = c;
     });
 
-    const roseSvg = CHARTS.renderRoseChartSVG(results.m2.constructs, { size: 640 });
+    const roseSvg = isSimple ? '' : CHARTS.renderRoseChartSVG(results.m2.constructs, { size: 640 });
 
-    const main = document.getElementById('main-content');
-    main.innerHTML = `
-      <div class="container">
-        <div class="print-only-header">
-          <strong>Avaliação Comportamental e Cultural — Relatório de Perfil</strong>
-          <span>${escapeHtml(p.name)} · ${escapeHtml(dateStr)}</span>
-        </div>
-
-        <header class="report-header">
-          <div>
-            <h1>Relatório de Perfil Comportamental e Cultural</h1>
-            <div class="report-participant-line">
-              <span><strong>${escapeHtml(p.name)}</strong></span>
-              <span>${escapeHtml(p.role)}</span>
-              ${p.email ? `<span>${escapeHtml(p.email)}</span>` : ''}
-              <span class="tabular">${escapeHtml(dateStr)}</span>
-              <span id="result-save-status" class="save-badge ${state.savedToCloud ? '' : 'unsaved'} no-print">
-                ${state.savedToCloud ? 'Salvo no painel' : 'Não salvo no banco'}
-              </span>
-            </div>
-          </div>
-
-          <div class="report-header-actions no-print">
-            <button
-              type="button"
-              class="btn btn-secondary ${state.savedToCloud ? 'hidden' : ''}"
-              id="btn-save-cloud-result"
-            >
-              ${ICONS.bookmark}
-              <span>Salvar no painel</span>
-            </button>
-            <button type="button" class="btn btn-secondary" id="btn-review-answers">
-              Revisar respostas
-            </button>
-            <button type="button" class="btn btn-ghost" id="btn-print-vector">
-              ${ICONS.printer}
-              <span>Imprimir</span>
-            </button>
-            <button type="button" class="btn btn-primary" id="btn-download-pdf-main">
-              ${ICONS.download}
-              <span>Baixar relatório em PDF</span>
-            </button>
-          </div>
-        </header>
-
+    const completeBodyHtml = isSimple
+      ? ''
+      : `
         <nav class="report-jump-nav no-print" aria-label="Seções do relatório">
           <a href="#sec-resumo" class="jump-link">Visão executiva</a>
           <a href="#sec-m1" class="jump-link">01. Estilo de trabalho</a>
@@ -1659,9 +1821,9 @@
 
             <div class="metrics-band">
               <div class="metric-cell">
-                <div class="metric-label">Cultura preferencial</div>
-                <div class="metric-value is-text">${escapeHtml(results.m1.quadrant.name.split('(')[0].trim())}</div>
-                <div class="metric-meta tabular">Externo ${results.m1.axes.internal_external.scoreFormatted} · Flex. ${results.m1.axes.stability_flexibility.scoreFormatted}</div>
+                <div class="metric-label">Perfil e nível estimado</div>
+                <div class="metric-value is-text">${escapeHtml(simp.primaryTrack.shortName)}</div>
+                <div class="metric-meta">${escapeHtml(simp.seniority.badge)} · ${simp.primaryTrack.scoreFormatted} pts</div>
               </div>
               <div class="metric-cell">
                 <div class="metric-label">Média dos 16 constructos</div>
@@ -1971,35 +2133,130 @@
                 ${ICONS.bookmark}
                 <span>Salvar no painel</span>
               </button>
+              <button type="button" class="btn btn-secondary" id="btn-download-simple-pdf-closing">
+                ${ICONS.download}
+                <span>PDF simplificado</span>
+              </button>
               <button type="button" class="btn btn-primary" id="btn-download-pdf-closing">
                 ${ICONS.download}
-                <span>Baixar relatório em PDF</span>
+                <span>Baixar PDF completo</span>
               </button>
             </div>
           </section>
         </div>
+      `;
+
+    const main = document.getElementById('main-content');
+    main.innerHTML = `
+      <div class="container">
+        <div class="print-only-header">
+          <strong>Avaliação Comportamental e Cultural — Relatório de Perfil</strong>
+          <span>${escapeHtml(p.name)} · ${escapeHtml(dateStr)}</span>
+        </div>
+
+        <header class="report-header">
+          <div>
+            <h1>${isSimple ? 'Relatório Simplificado de Perfil' : 'Relatório de Perfil Comportamental e Cultural'}</h1>
+            <div class="report-participant-line">
+              <span><strong>${escapeHtml(p.name)}</strong></span>
+              <span>${escapeHtml(p.role)}</span>
+              ${p.email ? `<span>${escapeHtml(p.email)}</span>` : ''}
+              <span class="tabular">${escapeHtml(dateStr)}</span>
+              <span id="result-save-status" class="save-badge ${state.savedToCloud ? '' : 'unsaved'} no-print">
+                ${state.savedToCloud ? 'Salvo no painel' : 'Não salvo no banco'}
+              </span>
+            </div>
+          </div>
+
+          <div class="report-header-actions no-print">
+            <button
+              type="button"
+              class="btn btn-secondary ${state.savedToCloud ? 'hidden' : ''}"
+              id="btn-save-cloud-result"
+            >
+              ${ICONS.bookmark}
+              <span>Salvar no painel</span>
+            </button>
+            <button type="button" class="btn btn-ghost" id="btn-review-answers">
+              Revisar respostas
+            </button>
+            <button type="button" class="btn btn-ghost" id="btn-print-vector">
+              ${ICONS.printer}
+              <span>Imprimir</span>
+            </button>
+            <button type="button" class="btn ${isSimple ? 'btn-primary' : 'btn-secondary'}" id="btn-download-simple-pdf-main">
+              ${ICONS.download}
+              <span>PDF simplificado</span>
+            </button>
+            <button type="button" class="btn ${isSimple ? 'btn-secondary' : 'btn-primary'}" id="btn-download-pdf-main">
+              ${ICONS.download}
+              <span>PDF completo</span>
+            </button>
+          </div>
+        </header>
+
+        <div class="report-mode-bar no-print">
+          <div class="mode-switcher" id="report-mode-switcher" role="tablist" aria-label="Formato do relatório">
+            <button
+              type="button"
+              role="tab"
+              aria-selected="${isSimple}"
+              class="mode-tab ${isSimple ? 'is-active' : ''}"
+              data-report-mode="simplified"
+            >
+              Relatório simplificado (Linguagem fácil)
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected="${!isSimple}"
+              class="mode-tab ${!isSimple ? 'is-active' : ''}"
+              data-report-mode="complete"
+            >
+              Relatório técnico completo (4 módulos)
+            </button>
+          </div>
+        </div>
+
+        ${isSimple ? renderSimplifiedSectionsHtml(simp) : completeBodyHtml}
       </div>
     `;
 
-    const m2Section = document.getElementById('module2-result-section');
-    if (m2Section) {
-      CHARTS.bindRoseInteractivity(m2Section, constructsMap);
-    }
-
-    const filterBar = document.getElementById('cluster-filter-pills');
-    if (filterBar) {
-      filterBar.addEventListener('click', (e) => {
-        const pill = e.target.closest('[data-cluster]');
-        if (!pill) return;
-        activeClusterFilter = pill.dataset.cluster;
-        filterBar.querySelectorAll('.filter-pill').forEach((pEl) => {
-          pEl.classList.toggle('is-active', pEl === pill);
-        });
-        const tbody = document.getElementById('constructs-table-body');
-        if (tbody) {
-          tbody.innerHTML = buildConstructRowsHtml(results.m2.sortedDesc, activeClusterFilter);
+    const modeSwitcher = document.getElementById('report-mode-switcher');
+    if (modeSwitcher) {
+      modeSwitcher.addEventListener('click', (e) => {
+        const tab = e.target.closest('[data-report-mode]');
+        if (!tab) return;
+        const nextMode = tab.dataset.reportMode;
+        if (nextMode !== activeReportMode) {
+          activeReportMode = nextMode;
+          renderTopNav();
+          renderResults();
         }
       });
+    }
+
+    if (!isSimple) {
+      const m2Section = document.getElementById('module2-result-section');
+      if (m2Section) {
+        CHARTS.bindRoseInteractivity(m2Section, constructsMap);
+      }
+
+      const filterBar = document.getElementById('cluster-filter-pills');
+      if (filterBar) {
+        filterBar.addEventListener('click', (e) => {
+          const pill = e.target.closest('[data-cluster]');
+          if (!pill) return;
+          activeClusterFilter = pill.dataset.cluster;
+          filterBar.querySelectorAll('.filter-pill').forEach((pEl) => {
+            pEl.classList.toggle('is-active', pEl === pill);
+          });
+          const tbody = document.getElementById('constructs-table-body');
+          if (tbody) {
+            tbody.innerHTML = buildConstructRowsHtml(results.m2.sortedDesc, activeClusterFilter);
+          }
+        });
+      }
     }
 
     ['btn-save-cloud-result', 'btn-save-cloud-closing'].forEach((id) => {
@@ -2016,6 +2273,11 @@
       if (btn) btn.addEventListener('click', handlePdfDownload);
     });
 
+    ['btn-download-simple-pdf-main', 'btn-download-simple-pdf-closing'].forEach((id) => {
+      const btn = document.getElementById(id);
+      if (btn) btn.addEventListener('click', handleSimplifiedPdfDownload);
+    });
+
     document.getElementById('btn-print-vector').addEventListener('click', () => window.print());
     document.getElementById('btn-review-answers').addEventListener('click', () => {
       state.view = 'assessment';
@@ -2025,24 +2287,35 @@
     });
   }
 
-  async function handlePdfDownload() {
+  async function runPdfExport(kind) {
     if (!isEvaluator() || isExportingPdf || !currentResults) return;
     isExportingPdf = true;
 
     const btns = [
       document.getElementById('btn-download-pdf-main'),
       document.getElementById('btn-download-pdf-closing'),
+      document.getElementById('btn-download-simple-pdf-main'),
+      document.getElementById('btn-download-simple-pdf-closing'),
       document.getElementById('nav-download-pdf-btn')
     ].filter(Boolean);
 
     btns.forEach((b) => {
       b.disabled = true;
       b.dataset.origHtml = b.innerHTML;
-      b.textContent = 'Gerando PDF A4...';
+    });
+
+    const activeTriggerIds =
+      kind === 'simplified'
+        ? ['btn-download-simple-pdf-main', 'btn-download-simple-pdf-closing']
+        : ['btn-download-pdf-main', 'btn-download-pdf-closing'];
+    activeTriggerIds.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = 'Gerando PDF...';
     });
 
     try {
-      await PDF.exportReportPDF(currentResults, DATA, (msg) =>
+      const fn = kind === 'simplified' ? PDF.exportSimplifiedReportPDF : PDF.exportReportPDF;
+      await fn(currentResults, DATA, (msg) =>
         showToast(msg, { id: 'pdf-progress', duration: 4200 })
       );
     } finally {
@@ -2052,6 +2325,14 @@
         if (b.dataset.origHtml) b.innerHTML = b.dataset.origHtml;
       });
     }
+  }
+
+  function handlePdfDownload() {
+    return runPdfExport('complete');
+  }
+
+  function handleSimplifiedPdfDownload() {
+    return runPdfExport('simplified');
   }
 
   function confirmResetAssessment() {

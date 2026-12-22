@@ -88,6 +88,15 @@ assert.ok(demoEval.m1.axes.stability_flexibility.score >= 0 && demoEval.m1.axes.
 assert.ok(demoEval.m3.score >= 0 && demoEval.m3.score <= 100);
 assert.ok(demoEval.m4.overallScore >= 0 && demoEval.m4.overallScore <= 100);
 
+// 5. Testar relatório simplificado (tipo profissional + nível Júnior/Pleno/Sênior)
+assert.strictEqual(maxEval.simplified.seniority.level, 'Sênior', 'Máximo deve resultar em Sênior');
+assert.strictEqual(minEval.simplified.seniority.level, 'Júnior', 'Mínimo deve resultar em Júnior');
+assert.strictEqual(demoEval.simplified.tracks.length, 5, 'Deve avaliar 5 trilhas profissionais');
+assert.ok(['Júnior', 'Pleno', 'Sênior'].includes(demoEval.simplified.seniority.level));
+assert.ok(demoEval.simplified.primaryTrack.name.length > 0);
+assert.strictEqual(demoEval.simplified.simpleStrengths.length, 3);
+assert.strictEqual(demoEval.simplified.simpleImprovements.length, 2);
+
 console.log('✓ Todos os testes de integridade e pontuação passaram!');
 console.log('Resumo Demo:', {
   m1_ext: demoEval.m1.axes.internal_external.scoreFormatted,
@@ -97,5 +106,7 @@ console.log('Resumo Demo:', {
   m2_top3: demoEval.m2.top3.map((c) => `${c.name}: ${c.scoreFormatted}`),
   m2_dev2: demoEval.m2.development2.map((c) => `${c.name}: ${c.scoreFormatted}`),
   m3_score: `${demoEval.m3.scoreFormatted} (${demoEval.m3.profile.title})`,
-  m4_score: demoEval.m4.overallScoreFormatted
+  m4_score: demoEval.m4.overallScoreFormatted,
+  simplified_profile: `${demoEval.simplified.primaryTrack.name} (${demoEval.simplified.primaryTrack.scoreFormatted})`,
+  simplified_seniority: `${demoEval.simplified.seniority.level} (${demoEval.simplified.seniority.maturityIndexFormatted})`
 });

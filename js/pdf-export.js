@@ -575,8 +575,296 @@ window.AssessmentPDF = (function () {
     }
   }
 
+  /**
+   * Constrói o PDF Simplificado (2 páginas A4 em linguagem acessível para qualquer público).
+   */
+  function buildSimplifiedPdfHtml(results) {
+    const dateStr = formatDateBR(results.evaluatedAt);
+    const p = results.participant;
+    const simp =
+      results.simplified ||
+      (window.AssessmentScoring &&
+        window.AssessmentScoring.buildSimplifiedReport(results.m1, results.m2, results.m3, results.m4));
+
+    const totalPages = 2;
+
+    const page1 = `
+      <div style="padding-bottom: 14px; border-bottom: 2px solid #0F172A; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: flex-end; gap: 18px;">
+        <div>
+          <div style="font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: #0F4C81; margin-bottom: 5px;">
+            Relatório Simplificado · Leitura Fácil
+          </div>
+          <h1 style="font-size: 21px; font-weight: 800; letter-spacing: -0.025em; margin-bottom: 4px; color: #0F172A;">
+            Resumo Prático do Perfil Profissional
+          </h1>
+          <p style="font-size: 12px; color: #64748B;">
+            Explicação direta de como a pessoa trabalha, área com mais afinidade e nível de maturidade.
+          </p>
+        </div>
+        <div style="min-width: 220px; border-left: 1px solid #E2E8F0; padding-left: 14px; font-size: 11px; line-height: 1.65; color: #475569;">
+          <div><span style="color:#94A3B8;">Participante:</span> <strong style="color:#0F172A;">${escapeHtml(p.name)}</strong></div>
+          <div><span style="color:#94A3B8;">Cargo / Área:</span> <strong style="color:#0F172A;">${escapeHtml(p.role)}</strong></div>
+          <div><span style="color:#94A3B8;">Data:</span> <strong class="tabular" style="color:#0F172A;">${escapeHtml(dateStr)}</strong></div>
+        </div>
+      </div>
+
+      <div class="simple-summary-grid" style="gap: 14px; margin-bottom: 18px;">
+        <div class="simple-highlight-card" style="padding: 16px 18px;">
+          <div class="simple-kicker" style="font-size: 10px;">Tipo de profissional mais indicado</div>
+          <div class="simple-highlight-top" style="margin-bottom: 6px;">
+            <h3 style="font-size: 17px;">${escapeHtml(simp.primaryTrack.name)}</h3>
+            <span class="simple-level-pill" style="background:${simp.primaryTrack.color}; font-size: 11px;">${simp.primaryTrack.scoreFormatted} / 100</span>
+          </div>
+          <p style="font-size: 12px; margin-bottom: 8px;">${escapeHtml(simp.primaryTrack.plainDescription)}</p>
+          <div class="simple-roles-line" style="font-size: 11.2px; padding-top: 8px;">
+            <strong>Cargos parecidos:</strong> ${escapeHtml(simp.primaryTrack.exampleRoles)}<br/>
+            <strong>Segunda área forte:</strong> ${escapeHtml(simp.secondaryTrack.name)} (${simp.secondaryTrack.scoreFormatted})
+          </div>
+        </div>
+
+        <div class="simple-highlight-card" style="padding: 16px 18px;">
+          <div class="simple-kicker" style="font-size: 10px;">Nível profissional estimado</div>
+          <div class="simple-highlight-top" style="margin-bottom: 6px;">
+            <h3 style="font-size: 17px;">${escapeHtml(simp.seniority.level)}</h3>
+            <span class="simple-level-pill" style="background:${simp.seniority.color}; font-size: 11px;">${escapeHtml(simp.seniority.badge)}</span>
+          </div>
+          <p style="font-size: 12px; font-weight: 600; color: #0F172A; margin-bottom: 6px;">${escapeHtml(simp.seniority.headline)}</p>
+          <p style="font-size: 11.8px;">${escapeHtml(simp.seniority.explanation)}</p>
+        </div>
+      </div>
+
+      <div style="margin-bottom: 18px;">
+        <h2 style="font-size: 15px; font-weight: 700; margin-bottom: 10px;">Afinidade com cada tipo de trabalho</h2>
+        <div class="simple-tracks-list" style="gap: 10px;">
+          ${simp.tracks
+            .map(
+              (t, idx) => `
+                <div class="simple-track-row" style="padding-bottom: 8px;">
+                  <div class="simple-track-head">
+                    <span class="simple-track-title" style="font-size: 12.5px;">
+                      <span class="swatch" style="background:${t.color};"></span>
+                      ${escapeHtml(t.name)}
+                      ${idx === 0 ? `<span class="simple-track-tag" style="font-size: 10px;">Principal</span>` : ''}
+                      ${idx === 1 ? `<span class="simple-track-tag" style="font-size: 10px; background:#F1F5F9; color:#475569;">Apoio</span>` : ''}
+                    </span>
+                    <strong class="tabular" style="font-size: 12.5px; color:${t.color};">${t.scoreFormatted} / 100</strong>
+                  </div>
+                  <div class="thin-bar" style="margin: 4px 0;">
+                    <div class="thin-bar-fill" style="width:${t.score}%; background:${t.color};"></div>
+                  </div>
+                  <div class="simple-track-desc" style="font-size: 11px; margin-top: 3px;">${escapeHtml(t.plainDescription)}</div>
+                </div>
+              `
+            )
+            .join('')}
+        </div>
+      </div>
+
+      <div>
+        <h2 style="font-size: 15px; font-weight: 700; margin-bottom: 10px;">Como essa pessoa funciona no dia a dia</h2>
+        <div class="simple-daily-grid" style="gap: 14px;">
+          <div class="simple-daily-item" style="padding-top: 8px;">
+            <h3 style="font-size: 12.5px;">Ambiente ideal</h3>
+            <p style="font-size: 11.5px;">${escapeHtml(simp.workStyleSimple)}</p>
+          </div>
+          <div class="simple-daily-item" style="padding-top: 8px;">
+            <h3 style="font-size: 12.5px;">Riscos e novidades</h3>
+            <p style="font-size: 11.5px;">${escapeHtml(simp.riskSimple)}</p>
+          </div>
+          <div class="simple-daily-item" style="padding-top: 8px;">
+            <h3 style="font-size: 12.5px;">Trabalho em equipe</h3>
+            <p style="font-size: 11.5px;">${escapeHtml(simp.teamSimple)}</p>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const page2 = `
+      <div class="section-head" style="margin-bottom: 18px; padding-bottom: 10px;">
+        <div>
+          <div class="section-index">Relatório Simplificado · Pontos Práticos</div>
+          <h2 style="font-size: 18px;">Pontos fortes, pontos de melhoria e guia para o líder</h2>
+          <p style="font-size: 11.8px;">Resumo direto para ajudar na contratação, alocação ou acompanhamento no trabalho.</p>
+        </div>
+      </div>
+
+      <div class="insights-columns" style="grid-template-columns: 1.15fr 0.85fr; gap: 22px; margin-bottom: 22px;">
+        <div>
+          <h3 class="insight-col-title" style="font-size: 13.5px; margin-bottom: 10px;">
+            <span class="insight-col-dot" style="background: #047857;"></span>
+            3 pontos mais fortes no dia a dia
+          </h3>
+          <ol class="insight-list">
+            ${simp.simpleStrengths
+              .map(
+                (item, idx) => `
+                  <li class="insight-item" style="padding: 10px 0;">
+                    <div class="insight-item-top">
+                      <span class="insight-item-name" style="font-size: 12.8px;">
+                        <span class="swatch" style="background:${item.color}"></span>
+                        ${idx + 1}. ${escapeHtml(item.simpleLabel)}
+                      </span>
+                      <span class="insight-item-score" style="color:${item.color}; font-size: 13px;">${item.scoreFormatted}</span>
+                    </div>
+                    <p style="font-size: 11.8px;">${escapeHtml(item.text)}</p>
+                  </li>
+                `
+              )
+              .join('')}
+          </ol>
+        </div>
+
+        <div>
+          <h3 class="insight-col-title" style="font-size: 13.5px; margin-bottom: 10px;">
+            <span class="insight-col-dot" style="background: #B45309;"></span>
+            2 pontos para desenvolver
+          </h3>
+          <ul class="insight-list">
+            ${simp.simpleImprovements
+              .map(
+                (item) => `
+                  <li class="insight-item" style="padding: 10px 0;">
+                    <div class="insight-item-top">
+                      <span class="insight-item-name" style="font-size: 12.8px;">
+                        <span class="swatch" style="background:${item.color}"></span>
+                        ${escapeHtml(item.simpleLabel)}
+                      </span>
+                      <span class="insight-item-score" style="color:${item.color}; font-size: 13px;">${item.scoreFormatted}</span>
+                    </div>
+                    <p style="font-size: 11.8px;">${escapeHtml(item.text)}</p>
+                  </li>
+                `
+              )
+              .join('')}
+          </ul>
+        </div>
+      </div>
+
+      <div style="margin-bottom: 22px;">
+        <h3 style="font-size: 14.5px; font-weight: 700; margin-bottom: 12px;">Guia rápido para liderança e contratação</h3>
+        <div class="simple-guide-grid" style="gap: 12px;">
+          <div class="simple-guide-box" style="padding: 13px 14px;">
+            <h4 style="font-size: 12.5px;">Onde costuma render mais</h4>
+            <p style="font-size: 11.5px;">${escapeHtml(simp.practicalGuide.whereThrives)}</p>
+          </div>
+          <div class="simple-guide-box" style="padding: 13px 14px;">
+            <h4 style="font-size: 12.5px;">Como acompanhar melhor</h4>
+            <p style="font-size: 11.5px;">${escapeHtml(simp.practicalGuide.howToManage)}</p>
+          </div>
+          <div class="simple-guide-box" style="padding: 13px 14px;">
+            <h4 style="font-size: 12.5px;">Próximo passo de evolução</h4>
+            <p style="font-size: 11.5px;">${escapeHtml(simp.practicalGuide.nextStep)}</p>
+          </div>
+        </div>
+      </div>
+
+      <div style="padding: 13px 15px; border-radius: 8px; background: #F8FAFC; border: 1px solid #E2E8F0; font-size: 11px; color: #475569; line-height: 1.6;">
+        ${escapeHtml(simp.plainDisclaimer)}
+      </div>
+    `;
+
+    return [page1, page2]
+      .map((content, idx) => buildPageChrome(idx + 1, totalPages, p.name, dateStr, content))
+      .join('');
+  }
+
+  async function exportSimplifiedReportPDF(results, data, onStatus) {
+    const notify = typeof onStatus === 'function' ? onStatus : () => {};
+    const hasLibraries =
+      typeof window.html2canvas === 'function' &&
+      window.jspdf &&
+      typeof window.jspdf.jsPDF === 'function';
+
+    if (!hasLibraries) {
+      notify('Abrindo visualização de impressão A4...');
+      window.print();
+      return { mode: 'print' };
+    }
+
+    let stagingEl = null;
+    try {
+      notify('Preparando relatório simplificado em PDF A4...');
+      const inlineCss = collectInlineCss();
+
+      stagingEl = document.createElement('div');
+      stagingEl.className = 'pdf-staging-root';
+      stagingEl.innerHTML = buildSimplifiedPdfHtml(results, data);
+      document.body.appendChild(stagingEl);
+
+      if (document.fonts && document.fonts.ready) {
+        await document.fonts.ready;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+
+      const { jsPDF } = window.jspdf;
+      const pdf = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4',
+        compress: true
+      });
+
+      const pageW = pdf.internal.pageSize.getWidth();
+      const pageH = pdf.internal.pageSize.getHeight();
+      const marginX = 6;
+      const marginY = 6;
+      const maxW = pageW - marginX * 2;
+      const maxH = pageH - marginY * 2;
+
+      const sheets = stagingEl.querySelectorAll('.pdf-sheet');
+      for (let i = 0; i < sheets.length; i++) {
+        notify(`Renderizando página ${i + 1} de ${sheets.length} do resumo simplificado...`);
+        const canvas = await window.html2canvas(sheets[i], {
+          scale: 2,
+          useCORS: true,
+          backgroundColor: '#FFFFFF',
+          logging: false,
+          windowWidth: 794,
+          ignoreElements: function (el) {
+            return el.tagName === 'LINK' && el.getAttribute('rel') === 'stylesheet';
+          },
+          onclone: function (clonedDoc) {
+            clonedDoc.querySelectorAll('link[rel="stylesheet"]').forEach((linkEl) => {
+              linkEl.remove();
+            });
+            const styleEl = clonedDoc.createElement('style');
+            styleEl.textContent = inlineCss;
+            clonedDoc.head.appendChild(styleEl);
+          }
+        });
+
+        const imgData = canvas.toDataURL('image/jpeg', 0.95);
+        let renderW = maxW;
+        let renderH = (canvas.height * renderW) / canvas.width;
+        if (renderH > maxH) {
+          renderH = maxH;
+          renderW = (canvas.width * renderH) / canvas.height;
+        }
+        const offsetX = (pageW - renderW) / 2;
+        if (i > 0) pdf.addPage('a4', 'portrait');
+        pdf.addImage(imgData, 'JPEG', offsetX, marginY, renderW, renderH, undefined, 'FAST');
+      }
+
+      const dateSlug = new Date(results.evaluatedAt).toISOString().slice(0, 10);
+      const filename = `Relatorio_Simplificado_${sanitizeFilename(results.participant.name)}_${dateSlug}.pdf`;
+      pdf.save(filename);
+      notify(`Relatório simplificado gerado: ${filename}`);
+      return { mode: 'download', filename };
+    } catch (err) {
+      console.error('Erro na geração do PDF simplificado; usando fallback de impressão:', err);
+      notify('Usando modo nativo de impressão A4 do navegador...');
+      window.print();
+      return { mode: 'print-fallback', error: err };
+    } finally {
+      if (stagingEl && stagingEl.parentNode) {
+        stagingEl.parentNode.removeChild(stagingEl);
+      }
+    }
+  }
+
   return {
     exportReportPDF,
+    exportSimplifiedReportPDF,
     formatDateBR
   };
 })();
