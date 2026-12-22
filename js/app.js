@@ -1,13 +1,13 @@
 /**
  * Controlador Principal da SPA — Plataforma de Avaliação Comportamental e Cultural
  * --------------------------------------------------------------------------------
- * Arquitetura orientada às 20 Leis de UX:
- *  - Navegação previsível e sóbria (Jakob, Hick, Occam)
- *  - Alvos amplos e resposta imediata abaixo de 150ms (Fitts, Doherty)
- *  - Foco progressivo com estimativa de tempo restante (Miller, Gradiente de Meta)
- *  - Ação primária única por contexto (Von Restorff, Posição Serial, Pico-Fim)
- *  - Persistência híbrida: rascunho automático local (localStorage) + histórico
- *    autenticado em banco de dados na nuvem por conta Google.
+ * Modelo de Acesso e Experiência:
+ *  - Participantes: acessam e respondem livremente aos 4 módulos sem login.
+ *    Ao finalizar, as respostas são registradas no banco (envio somente-escrita)
+ *    e a tela exibe confirmação de conclusão com acesso restrito aos resultados.
+ *  - Avaliador autorizado (conta Google verificada): desbloqueia o Dashboard de
+ *    Resultados, o relatório em PDF A4 e o Painel do Avaliador com todas as
+ *    avaliações enviadas pelos participantes.
  */
 
 (function () {
@@ -47,6 +47,24 @@
     check: `
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <polyline points="20 6 9 17 4 12"/>
+      </svg>
+    `,
+    checkCircle: `
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+        <polyline points="22 4 12 14.01 9 11.01"/>
+      </svg>
+    `,
+    lock: `
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+        <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+      </svg>
+    `,
+    lockLg: `
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+        <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
       </svg>
     `,
     arrowLeft: `
@@ -116,8 +134,9 @@
       savedToCloud: false,
       savedAt: null,
       createdAt: null,
-      view: 'welcome', // 'welcome' | 'assessment' | 'results' | 'history'
+      view: 'welcome', // 'welcome' | 'assessment' | 'locked' | 'results' | 'history'
       stepIndex: 0,
+      submissionState: 'idle', // 'idle' | 'submitting' | 'submitted' | 'error' | 'demo_local'
       participant: {
         name: '',
         email: '',
@@ -146,6 +165,7 @@
         savedToCloud: Boolean(parsed.savedToCloud),
         savedAt: parsed.savedAt || null,
         createdAt: parsed.createdAt || null,
+        submissionState: parsed.submissionState || 'idle',
         stepIndex: Number.isInteger(parsed.stepIndex)
           ? Math.max(0, Math.min(STEPS.length - 1, parsed.stepIndex))
           : 0,
@@ -174,6 +194,7 @@
         savedToCloud: state.savedToCloud,
         savedAt: state.savedAt,
         createdAt: state.createdAt,
+        submissionState: state.submissionState,
         stepIndex: state.stepIndex,
         participant: state.participant,
         answers: state.answers,
@@ -201,6 +222,10 @@
   let isSavingCloud = false;
   let currentResults = null;
   let activeClusterFilter = 'all';
+
+  function isEvaluator() {
+    return Boolean(CLOUD && typeof CLOUD.isEvaluator === 'function' && CLOUD.isEvaluator());
+  }
 
   function countAnswered(answersObj = state.answers) {
     return (
@@ -257,7 +282,7 @@
       el.style.opacity = '0';
       el.style.transition = 'opacity 0.22s ease';
       setTimeout(() => el.remove(), 230);
-    }, options.duration || 3200);
+    }, options.duration || 3400);
   }
 
   function renderAuthFallbackBanner(info) {
@@ -294,17 +319,21 @@
   }
 
   /* =========================================================================
-   * Conta e Persistência
+   * Conta do Avaliador e Persistência
    * ========================================================================= */
   async function handleGoogleSignIn() {
     if (!CLOUD) {
-      showToast('Serviço de conta indisponível no momento.');
+      showToast('Serviço de autenticação indisponível no momento.');
       return null;
     }
     try {
       const user = await CLOUD.signInWithGoogle();
       if (user) {
-        showToast(`Conectado como ${user.displayName || user.email}.`);
+        if (CLOUD.isEvaluator()) {
+          showToast(`Acesso de avaliador liberado (${user.email}).`);
+        } else {
+          showToast('Esta conta Google não tem permissão de avaliador.');
+        }
       }
       return user;
     } catch (err) {
@@ -319,11 +348,9 @@
     if (!CLOUD) return;
     try {
       await CLOUD.logout();
-      state.savedToCloud = false;
-      saveLocalDraft();
       showToast('Sessão encerrada.');
-      if (state.view === 'history') {
-        state.view = 'welcome';
+      if (state.view === 'results') {
+        state.view = 'locked';
       }
       render();
     } catch {
@@ -331,8 +358,46 @@
     }
   }
 
+  async function submitCompletedCandidateAssessment(results) {
+    if (!CLOUD || typeof CLOUD.submitCandidateAssessment !== 'function') {
+      state.submissionState = 'error';
+      saveLocalDraft();
+      render();
+      return false;
+    }
+
+    state.submissionState = 'submitting';
+    saveLocalDraft();
+    if (state.view === 'locked') renderLockedResults();
+
+    try {
+      const saved = await CLOUD.submitCandidateAssessment({
+        participant: state.participant,
+        answers: state.answers,
+        results,
+        completedAt: state.completedAt
+      });
+      state.assessmentId = saved.id;
+      state.createdAt = saved.createdAt;
+      state.savedAt = saved.updatedAt;
+      state.savedToCloud = true;
+      state.submissionState = 'submitted';
+      saveLocalDraft();
+      if (state.view === 'locked') renderLockedResults();
+      showToast('Avaliação enviada e registrada com sucesso.', { id: 'candidate-submit' });
+      return true;
+    } catch (err) {
+      console.error('Falha ao enviar avaliação do participante:', err);
+      state.submissionState = 'error';
+      saveLocalDraft();
+      if (state.view === 'locked') renderLockedResults();
+      showToast('Não foi possível registrar o envio agora. Clique em tentar novamente.');
+      return false;
+    }
+  }
+
   async function persistCurrentAssessment({ status, results = null, silent = false } = {}) {
-    if (!CLOUD || isSavingCloud) return false;
+    if (!CLOUD || isSavingCloud || !isEvaluator()) return false;
     isSavingCloud = true;
     try {
       const saved = await CLOUD.saveAssessment({
@@ -349,12 +414,13 @@
       state.createdAt = saved.createdAt;
       state.savedToCloud = true;
       state.savedAt = saved.updatedAt;
+      state.submissionState = status === 'completed' ? 'submitted' : 'idle';
       saveLocalDraft();
       if (!silent) {
         showToast(
           status === 'completed'
-            ? 'Relatório salvo no seu histórico.'
-            : 'Progresso salvo na sua conta.',
+            ? 'Relatório salvo no painel do avaliador.'
+            : 'Rascunho salvo no painel do avaliador.',
           { id: 'cloud-save' }
         );
       }
@@ -362,7 +428,7 @@
     } catch (err) {
       console.error('Falha ao salvar no banco:', err);
       if (!silent) {
-        showToast('Entre com sua conta Google para salvar o relatório no histórico.');
+        showToast('Não foi possível salvar no painel do avaliador.');
       }
       return false;
     } finally {
@@ -382,10 +448,10 @@
     if (badge) {
       if (state.savedToCloud) {
         badge.className = 'save-badge';
-        badge.textContent = 'Salvo na conta';
+        badge.textContent = 'Salvo no painel';
       } else {
         badge.className = 'save-badge unsaved';
-        badge.textContent = 'Rascunho local';
+        badge.textContent = 'Não salvo no banco';
       }
     }
 
@@ -395,6 +461,12 @@
   }
 
   function openSavedAssessment(record) {
+    if (!isEvaluator()) {
+      state.view = 'history';
+      render();
+      return;
+    }
+
     let parsedSnapshot = null;
     if (record.reportSnapshot) {
       try {
@@ -409,6 +481,7 @@
       savedToCloud: true,
       savedAt: record.updatedAt,
       createdAt: record.createdAt,
+      submissionState: record.status === 'completed' ? 'submitted' : 'idle',
       view: record.status === 'completed' ? 'results' : 'assessment',
       stepIndex: Number.isInteger(record.stepIndex) ? record.stepIndex : 0,
       participant: {
@@ -433,9 +506,10 @@
   }
 
   async function handleDeleteSavedAssessment(record) {
+    if (!isEvaluator()) return;
     const label = record.participant?.name || 'esta avaliação';
     const confirmed = window.confirm(
-      `Deseja excluir permanentemente o registro de "${label}" do seu histórico?`
+      `Deseja excluir permanentemente o registro de "${label}" do painel do avaliador?`
     );
     if (!confirmed) return;
 
@@ -446,36 +520,42 @@
         state.savedToCloud = false;
         saveLocalDraft();
       }
-      showToast('Registro excluído do histórico.');
+      showToast('Registro excluído do painel.');
     } catch {
       showToast('Não foi possível excluir o registro.');
     }
   }
 
   /* =========================================================================
-   * Topbar e Barra de Progresso (Jakob, Hick, Gradiente de Meta)
+   * Topbar e Barra de Progresso
    * ========================================================================= */
   function renderPrimaryNav() {
     const navEl = document.getElementById('primary-nav');
     if (!navEl) return;
 
     const isEvalActive =
-      state.view === 'welcome' || state.view === 'assessment' || state.view === 'results';
+      state.view === 'welcome' ||
+      state.view === 'assessment' ||
+      state.view === 'locked' ||
+      state.view === 'results';
     const isHistoryActive = state.view === 'history';
+    const evalAuth = isEvaluator();
 
     navEl.innerHTML = `
       <button type="button" class="nav-tab ${isEvalActive ? 'is-active' : ''}" id="tab-eval">
         Avaliação
       </button>
       <button type="button" class="nav-tab ${isHistoryActive ? 'is-active' : ''}" id="tab-history">
-        Relatórios salvos
-        ${currentUser ? `<span class="nav-count">${savedAssessments.length}</span>` : ''}
+        ${evalAuth ? '' : ICONS.lock}
+        <span>Painel do avaliador</span>
+        ${evalAuth ? `<span class="nav-count">${savedAssessments.length}</span>` : ''}
       </button>
     `;
 
     document.getElementById('tab-eval').addEventListener('click', () => {
       if (state.view === 'history') {
-        state.view = countAnswered() >= TOTAL_QUESTIONS ? 'results' : 'welcome';
+        const done = countAnswered() >= TOTAL_QUESTIONS;
+        state.view = done ? (isEvaluator() ? 'results' : 'locked') : 'welcome';
         render();
         window.scrollTo({ top: 0, behavior: 'smooth' });
       } else if (state.view !== 'welcome') {
@@ -496,13 +576,13 @@
     if (!currentUser) {
       return `
         <button type="button" class="btn btn-secondary" id="nav-signin-btn">
-          ${ICONS.google}
-          <span>Entrar com Google</span>
+          ${ICONS.lock}
+          <span>Área do avaliador</span>
         </button>
       `;
     }
 
-    const displayName = currentUser.displayName || currentUser.email || 'Minha conta';
+    const displayName = currentUser.displayName || currentUser.email || 'Conta';
     const initials = displayName
       .split(/\s+/)
       .slice(0, 2)
@@ -520,6 +600,7 @@
           }
         </span>
         <span>${escapeHtml(displayName.split(' ')[0])}</span>
+        ${isEvaluator() ? `<span class="evaluator-role-tag">Avaliador</span>` : ''}
       </div>
       <button type="button" class="btn btn-ghost" id="nav-signout-btn">
         Sair
@@ -541,7 +622,7 @@
     const actionsEl = document.getElementById('nav-context-actions');
     const progressWrap = document.getElementById('global-progress-bar-wrap');
 
-    if (state.view === 'welcome' || state.view === 'history') {
+    if (state.view === 'welcome' || state.view === 'history' || state.view === 'locked') {
       progressWrap.classList.add('hidden');
       actionsEl.innerHTML = buildAccountControlsHtml();
       bindAccountControls();
@@ -560,7 +641,7 @@
         `Módulo ${step.moduleMeta.number} de 4 — ${step.moduleMeta.shortTitle}`;
       document.getElementById('progress-count-label').textContent =
         remainingItems === 0
-          ? `${answered} de ${TOTAL_QUESTIONS} (100%) · Pronto para finalizar`
+          ? `${answered} de ${TOTAL_QUESTIONS} (100%) · Pronto para enviar`
           : `${answered} de ${TOTAL_QUESTIONS} (${pct}%) · ~${remainingMin} min restantes`;
 
       const bar = document.getElementById('global-progressbar');
@@ -582,20 +663,29 @@
         .join('');
 
       actionsEl.innerHTML = `
-        <button type="button" class="btn btn-secondary" id="nav-save-cloud-btn">
-          ${ICONS.bookmark}
-          <span>${isSavingCloud ? 'Salvando...' : 'Salvar rascunho'}</span>
-        </button>
+        ${
+          isEvaluator()
+            ? `
+              <button type="button" class="btn btn-secondary" id="nav-save-cloud-btn">
+                ${ICONS.bookmark}
+                <span>${isSavingCloud ? 'Salvando...' : 'Salvar rascunho'}</span>
+              </button>
+            `
+            : ''
+        }
         ${buildAccountControlsHtml()}
       `;
       bindAccountControls();
-      document.getElementById('nav-save-cloud-btn').addEventListener('click', () => {
-        persistCurrentAssessment({ status: 'in_progress' });
-      });
+      const saveBtn = document.getElementById('nav-save-cloud-btn');
+      if (saveBtn) {
+        saveBtn.addEventListener('click', () => {
+          persistCurrentAssessment({ status: 'in_progress' });
+        });
+      }
       return;
     }
 
-    if (state.view === 'results') {
+    if (state.view === 'results' && isEvaluator()) {
       progressWrap.classList.add('hidden');
       actionsEl.innerHTML = `
         <button type="button" class="btn btn-secondary" id="nav-retake-btn">Nova avaliação</button>
@@ -612,40 +702,63 @@
   }
 
   /* =========================================================================
-   * Histórico de Avaliações (Tabela Editorial)
+   * Painel do Avaliador (Acesso Restrito)
    * ========================================================================= */
+  function renderUnauthorizedNoticeHtml() {
+    if (!currentUser || isEvaluator()) return '';
+    return `
+      <div class="access-denied-strip" role="alert">
+        A conta conectada (<strong>${escapeHtml(currentUser.email || '')}</strong>) não possui permissão de avaliador.
+        Saia ou entre com a conta Google autorizada para visualizar os relatórios.
+      </div>
+    `;
+  }
+
   function renderSavedHistoryBlock({ compact = false } = {}) {
     const wrapStyle = compact ? '' : 'style="margin-top:0;padding-top:0;border-top:none;"';
 
-    if (!currentUser) {
+    if (!isEvaluator()) {
       return `
-        <section class="history-block" ${wrapStyle} aria-labelledby="history-heading">
-          <div class="empty-state-bar">
-            <div>
-              <h3 id="history-heading">Histórico de relatórios salvos</h3>
-              <p>Entre com sua conta Google para arquivar respostas e relatórios e acessá-los de qualquer dispositivo.</p>
+        <div class="lock-lane">
+          <section class="lock-card" aria-labelledby="evaluator-gate-heading">
+            <div class="lock-card-body">
+              <div class="lock-icon-badge is-locked">${ICONS.lockLg}</div>
+              <h1 id="evaluator-gate-heading">Painel do avaliador</h1>
+              <p class="lock-lead">
+                Os resultados individuais, gráficos comparativos e relatórios em PDF são de acesso exclusivo do avaliador autorizado.
+              </p>
+
+              ${renderUnauthorizedNoticeHtml()}
+
+              <div class="lock-actions-row">
+                <button type="button" class="btn btn-primary btn-lg" id="btn-history-signin">
+                  ${ICONS.google}
+                  <span>${currentUser ? 'Trocar para conta do avaliador' : 'Entrar com Google (Avaliador)'}</span>
+                </button>
+                ${
+                  currentUser
+                    ? `<button type="button" class="btn btn-secondary btn-lg" id="btn-gate-signout">Sair da conta atual</button>`
+                    : ''
+                }
+              </div>
             </div>
-            <button type="button" class="btn btn-secondary" id="btn-history-signin">
-              ${ICONS.google}
-              <span>Entrar com Google</span>
-            </button>
-          </div>
-        </section>
+          </section>
+        </div>
       `;
     }
 
-    const listToShow = compact ? savedAssessments.slice(0, 5) : savedAssessments;
+    const listToShow = compact ? savedAssessments.slice(0, 6) : savedAssessments;
 
     return `
       <section class="history-block" ${wrapStyle} aria-labelledby="history-heading">
         <div class="history-header">
           <div>
-            <h2 id="history-heading">Relatórios salvos (${savedAssessments.length})</h2>
-            <p>Avaliações concluídas e rascunhos vinculados com privacidade à sua conta.</p>
+            <h2 id="history-heading">Avaliações recebidas e salvas (${savedAssessments.length})</h2>
+            <p>Acesso exclusivo do avaliador. Clique em qualquer registro para abrir o dashboard completo e baixar o PDF.</p>
           </div>
           ${
-            compact && savedAssessments.length > 5
-              ? `<button type="button" class="btn btn-secondary" id="btn-see-all-history">Ver todos (${savedAssessments.length})</button>`
+            compact && savedAssessments.length > 6
+              ? `<button type="button" class="btn btn-secondary" id="btn-see-all-history">Ver todas (${savedAssessments.length})</button>`
               : !compact
               ? `<button type="button" class="btn btn-primary" id="btn-new-from-history">${ICONS.plus}<span>Nova avaliação</span></button>`
               : ''
@@ -657,8 +770,8 @@
             ? `
               <div class="empty-state-bar">
                 <div>
-                  <h3>Nenhuma avaliação salva ainda</h3>
-                  <p>Inicie uma nova avaliação ou teste com o perfil de exemplo e salve o relatório na sua conta.</p>
+                  <h3>Nenhuma avaliação recebida ainda</h3>
+                  <p>Quando um participante concluir o teste, a avaliação aparecerá automaticamente aqui para sua consulta.</p>
                 </div>
                 <button type="button" class="btn btn-primary" id="btn-empty-start">Iniciar avaliação</button>
               </div>
@@ -671,7 +784,7 @@
                       <th>Participante</th>
                       <th>Status</th>
                       <th>Indicadores</th>
-                      <th>Atualizado em</th>
+                      <th>Recebido em</th>
                       <th style="text-align:right;">Ações</th>
                     </tr>
                   </thead>
@@ -679,6 +792,7 @@
                     ${listToShow
                       .map((rec) => {
                         const isDone = rec.status === 'completed';
+                        const isCandidateSub = rec.ownerId === 'candidate_submission';
                         const answeredCount = countAnswered(rec.answers);
                         const pct = Math.round((answeredCount / TOTAL_QUESTIONS) * 100);
                         const summaryText =
@@ -695,8 +809,11 @@
                                 rec.participant?.name || 'Participante'
                               )}</div>
                               <div style="font-size:12px;color:var(--ink-500);">${escapeHtml(
-                                rec.participant?.role || 'Cargo não informado'
+                                rec.participant?.role || rec.participant?.email || 'Cargo não informado'
                               )}</div>
+                              <span class="origin-tag">${
+                                isCandidateSub ? 'Enviada por participante' : 'Salva pelo avaliador'
+                              }</span>
                             </td>
                             <td>
                               <span class="status-dot-label ${isDone ? '' : 'is-draft'}">
@@ -745,6 +862,9 @@
     const signBtn = document.getElementById('btn-history-signin');
     if (signBtn) signBtn.addEventListener('click', handleGoogleSignIn);
 
+    const gateSignOut = document.getElementById('btn-gate-signout');
+    if (gateSignOut) gateSignOut.addEventListener('click', handleSignOut);
+
     const seeAll = document.getElementById('btn-see-all-history');
     if (seeAll) {
       seeAll.addEventListener('click', () => {
@@ -759,10 +879,6 @@
     if (newBtn) {
       newBtn.addEventListener('click', () => {
         state = createEmptyState();
-        if (currentUser) {
-          state.participant.name = currentUser.displayName || '';
-          state.participant.email = currentUser.email || '';
-        }
         state.view = 'assessment';
         saveLocalDraft();
         render();
@@ -788,15 +904,13 @@
   }
 
   /* =========================================================================
-   * Tela 1: Tela Inicial (Layout Editorial Limpo)
+   * Tela 1: Tela Inicial (Aberta a Participantes; Histórico apenas para Avaliador)
    * ========================================================================= */
   function renderWelcome() {
     const answered = countAnswered();
     const hasProgress = answered > 0 && answered < TOTAL_QUESTIONS;
     const isFinished = answered >= TOTAL_QUESTIONS;
-
-    const defaultName = state.participant.name || currentUser?.displayName || '';
-    const defaultEmail = state.participant.email || currentUser?.email || '';
+    const evalAuth = isEvaluator();
 
     const main = document.getElementById('main-content');
     main.innerHTML = `
@@ -816,8 +930,8 @@
                 <span class="spec-value">4 módulos · ${TOTAL_QUESTIONS} itens</span>
               </div>
               <div class="spec-item">
-                <span class="spec-label">Entrega</span>
-                <span class="spec-value">Dashboard analítico e PDF A4</span>
+                <span class="spec-label">Acesso aos resultados</span>
+                <span class="spec-value">Restrito ao avaliador</span>
               </div>
             </div>
 
@@ -841,9 +955,9 @@
           </section>
 
           <aside class="panel start-card" aria-labelledby="start-form-heading">
-            <h2 id="start-form-heading">Dados do participante</h2>
+            <h2 id="start-form-heading">Identificação do participante</h2>
             <p class="start-card-desc">
-              Opcional. Usado para identificar seu relatório no histórico salvo e no PDF.
+              Preencha seus dados para iniciar. Não é necessário criar conta ou fazer login para responder o teste.
             </p>
 
             ${
@@ -856,7 +970,7 @@
                 : isFinished
                 ? `
                   <div class="resume-strip">
-                    Avaliação concluída: todas as ${TOTAL_QUESTIONS} questões preenchidas.
+                    Avaliação concluída: todas as ${TOTAL_QUESTIONS} questões foram respondidas.
                   </div>
                 `
                 : ''
@@ -865,7 +979,7 @@
             <form id="participant-form" novalidate>
               <div class="form-field">
                 <label class="form-label" for="input-name">
-                  Nome completo <span>Opcional</span>
+                  Nome completo <span>Recomendado</span>
                 </label>
                 <input
                   type="text"
@@ -874,7 +988,7 @@
                   maxlength="120"
                   autocomplete="name"
                   placeholder="Ex.: Ana Paula Ferreira"
-                  value="${escapeHtml(defaultName)}"
+                  value="${escapeHtml(state.participant.name)}"
                 />
               </div>
 
@@ -889,7 +1003,7 @@
                   maxlength="160"
                   autocomplete="email"
                   placeholder="Ex.: ana.ferreira@empresa.com.br"
-                  value="${escapeHtml(defaultEmail)}"
+                  value="${escapeHtml(state.participant.email)}"
                 />
               </div>
 
@@ -922,7 +1036,7 @@
                     : isFinished
                     ? `
                       <button type="button" class="btn btn-primary btn-lg btn-block" id="btn-open-results-welcome">
-                        <span>Abrir relatório de resultados</span>
+                        <span>${evalAuth ? 'Abrir relatório de resultados' : 'Ver confirmação de envio'}</span>
                         ${ICONS.arrowRight}
                       </button>
                       <button type="button" class="btn btn-secondary btn-block" id="btn-reset-welcome">
@@ -946,13 +1060,13 @@
                 </button>
               </div>
               <p class="privacy-line">
-                Progresso salvo automaticamente neste navegador. Ao conectar sua conta Google, os relatórios também ficam arquivados no seu histórico privado.
+                Ao finalizar os 4 módulos, suas respostas são enviadas com confidencialidade ao avaliador responsável. A visualização do relatório é restrita.
               </p>
             </div>
           </aside>
         </div>
 
-        ${renderSavedHistoryBlock({ compact: true })}
+        ${evalAuth ? renderSavedHistoryBlock({ compact: true }) : ''}
       </div>
     `;
 
@@ -983,7 +1097,7 @@
     if (openResBtn) {
       openResBtn.addEventListener('click', () => {
         syncParticipantInputs();
-        state.view = 'results';
+        state.view = isEvaluator() ? 'results' : 'locked';
         render();
         window.scrollTo({ top: 0, behavior: 'smooth' });
       });
@@ -992,11 +1106,9 @@
     const resetBtn = document.getElementById('btn-reset-welcome');
     if (resetBtn) {
       resetBtn.addEventListener('click', () => {
-        const keepParticipant = { ...state.participant };
         state = createEmptyState();
-        state.participant = keepParticipant;
+        clearLocalDraft();
         state.view = 'assessment';
-        saveLocalDraft();
         render();
         window.scrollTo({ top: 0, behavior: 'smooth' });
       });
@@ -1004,9 +1116,11 @@
 
     document.getElementById('btn-fill-demo').addEventListener('click', () => {
       const preset = DATA.demoPreset;
+      const evalMode = isEvaluator();
       state = {
         ...createEmptyState(),
-        view: 'results',
+        view: evalMode ? 'results' : 'locked',
+        submissionState: evalMode ? 'idle' : 'demo_local',
         stepIndex: STEPS.length - 1,
         participant: { ...preset.participant },
         answers: {
@@ -1021,10 +1135,16 @@
       saveLocalDraft();
       render();
       window.scrollTo({ top: 0, behavior: 'smooth' });
-      showToast('Perfil de exemplo carregado. Você pode explorar os gráficos ou baixar o PDF.');
+      showToast(
+        evalMode
+          ? 'Perfil de exemplo carregado no painel do avaliador.'
+          : 'Respostas de exemplo preenchidas. Entre como avaliador para desbloquear o resultado.'
+      );
     });
 
-    bindHistoryBlockEvents();
+    if (evalAuth) {
+      bindHistoryBlockEvents();
+    }
   }
 
   function renderHistoryPage() {
@@ -1038,7 +1158,7 @@
   }
 
   /* =========================================================================
-   * Tela 2: Assistente de Perguntas (Faixa Única Focada, Lei de Fitts e Miller)
+   * Tela 2: Assistente de Perguntas (Aberto sem login)
    * ========================================================================= */
   function renderQuestionRow(step, item, indexInPage) {
     const modId = step.moduleId;
@@ -1162,6 +1282,7 @@
     const step = STEPS[state.stepIndex];
     const isLastStep = state.stepIndex === STEPS.length - 1;
     const isFirstStep = state.stepIndex === 0;
+    const evalAuth = isEvaluator();
 
     const main = document.getElementById('main-content');
     main.innerHTML = `
@@ -1190,7 +1311,7 @@
               <span>${isFirstStep ? 'Voltar ao início' : 'Anterior'}</span>
             </button>
             <button type="button" class="btn btn-primary btn-lg" id="btn-next-step">
-              <span>${isLastStep ? 'Concluir e gerar relatório' : 'Avançar'}</span>
+              <span>${isLastStep ? (evalAuth ? 'Concluir e abrir relatório' : 'Enviar avaliação') : 'Avançar'}</span>
               ${ICONS.arrowRight}
             </button>
           </div>
@@ -1208,6 +1329,7 @@
       state.answers[step.moduleId][itemId] = value;
       state.loadedReportSnapshot = null;
       state.savedToCloud = false;
+      state.submissionState = 'idle';
       missingItemIds.delete(itemId);
       saveLocalDraft();
 
@@ -1262,18 +1384,26 @@
       if (isLastStep) {
         state.completedAt = new Date().toISOString();
         const results = SCORING.evaluateAll(state, DATA);
-        state.view = 'results';
         activeClusterFilter = 'all';
-        saveLocalDraft();
-        render();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        if (currentUser) {
+
+        if (isEvaluator()) {
+          state.view = 'results';
+          saveLocalDraft();
+          render();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
           await persistCurrentAssessment({ status: 'completed', results });
+        } else {
+          state.view = 'locked';
+          state.submissionState = 'submitting';
+          saveLocalDraft();
+          render();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          await submitCompletedCandidateAssessment(results);
         }
       } else {
         state.stepIndex += 1;
         saveLocalDraft();
-        if (currentUser) {
+        if (isEvaluator()) {
           persistCurrentAssessment({ status: 'in_progress', silent: true });
         }
         render();
@@ -1283,13 +1413,139 @@
   }
 
   /* =========================================================================
-   * Tela 3: Dashboard de Resultados Editorial (Pareto, Pico-Fim, Posição Serial)
+   * Tela 2.5: Confirmação de Envio & Bloqueio de Resultados (Participante)
+   * ========================================================================= */
+  function renderLockedResults() {
+    if (isEvaluator()) {
+      state.view = 'results';
+      renderResults();
+      return;
+    }
+
+    const participantName = (state.participant.name || '').trim() || 'Participante';
+    const participantRole = (state.participant.role || '').trim() || 'Não informado';
+    const dateTimeStr = formatDateTimeBR(state.completedAt || new Date().toISOString());
+
+    let statusBadgeHtml = '';
+    if (state.submissionState === 'submitting') {
+      statusBadgeHtml = `<span class="save-badge unsaved">Registrando envio...</span>`;
+    } else if (state.submissionState === 'submitted') {
+      statusBadgeHtml = `<span class="save-badge">Enviada ao avaliador</span>`;
+    } else if (state.submissionState === 'demo_local') {
+      statusBadgeHtml = `<span class="save-badge unsaved">Demonstração local</span>`;
+    } else if (state.submissionState === 'error') {
+      statusBadgeHtml = `<span class="save-badge unsaved">Pendente de reenvio</span>`;
+    } else {
+      statusBadgeHtml = `<span class="save-badge unsaved">Concluída</span>`;
+    }
+
+    const main = document.getElementById('main-content');
+    main.innerHTML = `
+      <div class="container">
+        <div class="lock-lane">
+          <section class="lock-card" aria-labelledby="locked-heading">
+            <div class="lock-card-body">
+              <div class="lock-icon-badge">${ICONS.checkCircle}</div>
+              <h1 id="locked-heading">Avaliação concluída com sucesso</h1>
+              <p class="lock-lead">
+                Obrigado por completar os 4 módulos. Suas respostas foram registradas com confidencialidade.
+                A visualização do dashboard de resultados e o relatório em PDF são restritos ao avaliador responsável.
+              </p>
+
+              <div class="lock-meta-grid">
+                <div class="lock-meta-cell">
+                  <div class="lock-meta-label">Participante</div>
+                  <div class="lock-meta-value">${escapeHtml(participantName)}</div>
+                </div>
+                <div class="lock-meta-cell">
+                  <div class="lock-meta-label">Cargo / área</div>
+                  <div class="lock-meta-value">${escapeHtml(participantRole)}</div>
+                </div>
+                <div class="lock-meta-cell">
+                  <div class="lock-meta-label">Conclusão</div>
+                  <div class="lock-meta-value tabular">${escapeHtml(dateTimeStr)}</div>
+                </div>
+                <div class="lock-meta-cell">
+                  <div class="lock-meta-label">Status</div>
+                  <div class="lock-meta-value">${statusBadgeHtml}</div>
+                </div>
+              </div>
+
+              ${
+                state.assessmentId
+                  ? `<p style="font-size:12px;color:var(--ink-500);margin-bottom:18px;">Protocolo de registro: <strong class="tabular">${escapeHtml(
+                      state.assessmentId
+                    )}</strong></p>`
+                  : ''
+              }
+
+              <div class="lock-actions-row">
+                ${
+                  state.submissionState === 'error'
+                    ? `<button type="button" class="btn btn-primary" id="btn-retry-submit">Tentar enviar novamente</button>`
+                    : ''
+                }
+                <button type="button" class="btn btn-secondary" id="btn-new-candidate">
+                  Iniciar nova avaliação
+                </button>
+              </div>
+            </div>
+
+            <div class="lock-evaluator-zone">
+              <div class="lock-evaluator-head">
+                ${ICONS.lock}
+                <span>Acesso exclusivo do avaliador</span>
+              </div>
+              <p>
+                Para visualizar as pontuações, gráficos e baixar o relatório em PDF desta avaliação, autentique-se com a conta Google do avaliador autorizado.
+              </p>
+
+              ${renderUnauthorizedNoticeHtml()}
+
+              <div class="lock-actions-row">
+                <button type="button" class="btn btn-primary" id="btn-unlock-evaluator">
+                  ${ICONS.google}
+                  <span>${currentUser ? 'Trocar para conta do avaliador' : 'Entrar como avaliador'}</span>
+                </button>
+                ${
+                  currentUser
+                    ? `<button type="button" class="btn btn-ghost" id="btn-locked-signout">Sair</button>`
+                    : ''
+                }
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    `;
+
+    const retryBtn = document.getElementById('btn-retry-submit');
+    if (retryBtn) {
+      retryBtn.addEventListener('click', () => {
+        const results = SCORING.evaluateAll(state, DATA);
+        submitCompletedCandidateAssessment(results);
+      });
+    }
+
+    document.getElementById('btn-new-candidate').addEventListener('click', () => {
+      state = createEmptyState();
+      clearLocalDraft();
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    document.getElementById('btn-unlock-evaluator').addEventListener('click', handleGoogleSignIn);
+
+    const signOutBtn = document.getElementById('btn-locked-signout');
+    if (signOutBtn) signOutBtn.addEventListener('click', handleSignOut);
+  }
+
+  /* =========================================================================
+   * Tela 3: Dashboard de Resultados Editorial (Exclusivo para Avaliador)
    * ========================================================================= */
   function buildConstructRowsHtml(constructs, filterGroup) {
     const filtered =
-      filterGroup === 'all'
-        ? constructs
-        : constructs.filter((c) => c.group === filterGroup);
+      filterGroup === 'all' ? constructs : constructs.filter((c) => c.group === filterGroup);
 
     return filtered
       .map(
@@ -1318,6 +1574,13 @@
   }
 
   function renderResults() {
+    if (!isEvaluator()) {
+      state.view = 'locked';
+      renderTopNav();
+      renderLockedResults();
+      return;
+    }
+
     const results = state.loadedReportSnapshot || SCORING.evaluateAll(state, DATA);
     currentResults = results;
     const dateStr = PDF.formatDateBR(results.evaluatedAt);
@@ -1347,7 +1610,7 @@
               ${p.email ? `<span>${escapeHtml(p.email)}</span>` : ''}
               <span class="tabular">${escapeHtml(dateStr)}</span>
               <span id="result-save-status" class="save-badge ${state.savedToCloud ? '' : 'unsaved'} no-print">
-                ${state.savedToCloud ? 'Salvo na conta' : 'Rascunho local'}
+                ${state.savedToCloud ? 'Salvo no painel' : 'Não salvo no banco'}
               </span>
             </div>
           </div>
@@ -1359,7 +1622,7 @@
               id="btn-save-cloud-result"
             >
               ${ICONS.bookmark}
-              <span>Salvar na conta</span>
+              <span>Salvar no painel</span>
             </button>
             <button type="button" class="btn btn-secondary" id="btn-review-answers">
               Revisar respostas
@@ -1480,7 +1743,7 @@
               <div>
                 <div class="section-index">Módulo 01 · Modelo de Valores Concorrentes</div>
                 <h2 id="m1-result-heading">Estilo de trabalho e cultura organizacional</h2>
-                <p>O marcador "SEU RESULTADO" posiciona a sua média ponderada em cada eixo bipolar de cultura.</p>
+                <p>O marcador "SEU RESULTADO" posiciona a média ponderada em cada eixo bipolar de cultura.</p>
               </div>
             </div>
 
@@ -1696,7 +1959,7 @@
             </div>
           </section>
 
-          <!-- FECHAMENTO (Regra do Pico-Fim + Diretriz Ética) -->
+          <!-- FECHAMENTO -->
           <section class="report-closing" aria-label="Aviso ético e exportação">
             <p>${escapeHtml(DATA.meta.ethicsDisclaimer)}</p>
             <div class="report-header-actions no-print">
@@ -1706,7 +1969,7 @@
                 id="btn-save-cloud-closing"
               >
                 ${ICONS.bookmark}
-                <span>Salvar na conta</span>
+                <span>Salvar no painel</span>
               </button>
               <button type="button" class="btn btn-primary" id="btn-download-pdf-closing">
                 ${ICONS.download}
@@ -1763,7 +2026,7 @@
   }
 
   async function handlePdfDownload() {
-    if (isExportingPdf || !currentResults) return;
+    if (!isEvaluator() || isExportingPdf || !currentResults) return;
     isExportingPdf = true;
 
     const btns = [
@@ -1793,7 +2056,7 @@
 
   function confirmResetAssessment() {
     const ok = window.confirm(
-      'Deseja iniciar uma nova avaliação? Os relatórios já salvos na sua conta permanecem no histórico.'
+      'Deseja iniciar uma nova avaliação? Os registros já enviados ou salvos permanecem no painel do avaliador.'
     );
     if (!ok) return;
     state = createEmptyState();
@@ -1807,6 +2070,8 @@
     renderTopNav();
     if (state.view === 'assessment') {
       renderAssessmentStep();
+    } else if (state.view === 'locked') {
+      renderLockedResults();
     } else if (state.view === 'results') {
       renderResults();
     } else if (state.view === 'history') {
@@ -1829,8 +2094,20 @@
     if (CLOUD) {
       CLOUD.onAuthChange((user) => {
         currentUser = user;
+        // Se o avaliador acabar de autenticar na tela bloqueada, desbloqueia imediatamente o relatório
+        if (state.view === 'locked' && isEvaluator() && countAnswered() >= TOTAL_QUESTIONS) {
+          state.view = 'results';
+          render();
+          return;
+        }
+        // Se saiu da conta enquanto via resultados, bloqueia imediatamente
+        if (state.view === 'results' && !isEvaluator()) {
+          state.view = 'locked';
+          render();
+          return;
+        }
         renderTopNav();
-        if (state.view === 'welcome' || state.view === 'history') {
+        if (state.view === 'welcome' || state.view === 'history' || state.view === 'locked') {
           render();
         }
       });

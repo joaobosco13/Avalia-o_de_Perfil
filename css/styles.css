@@ -2125,6 +2125,148 @@ input {
 }
 
 /* ==========================================================================
+   Tela de Confirmação e Bloqueio de Resultados (Acesso Restrito ao Avaliador)
+   ========================================================================== */
+.lock-lane {
+  max-width: 640px;
+  margin: 12px auto 0;
+}
+
+.lock-card {
+  background: #FFFFFF;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-subtle);
+  overflow: hidden;
+}
+
+.lock-card-body {
+  padding: 32px;
+}
+
+.lock-icon-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--positive-soft);
+  color: var(--positive);
+  display: inline-grid;
+  place-items: center;
+  margin-bottom: 18px;
+}
+
+.lock-icon-badge.is-locked {
+  background: var(--surface-muted);
+  color: var(--ink-700);
+}
+
+.lock-card h1 {
+  font-size: 24px;
+  font-weight: 800;
+  margin-bottom: 8px;
+}
+
+.lock-lead {
+  font-size: 14.5px;
+  color: var(--ink-700);
+  line-height: 1.65;
+  margin-bottom: 24px;
+}
+
+.lock-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  margin-bottom: 22px;
+  overflow: hidden;
+}
+
+.lock-meta-cell {
+  padding: 12px 14px;
+  border-right: 1px solid var(--line-subtle);
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--canvas);
+}
+
+.lock-meta-cell:nth-child(2n) {
+  border-right: none;
+}
+
+.lock-meta-cell:nth-last-child(-n + 2) {
+  border-bottom: none;
+}
+
+.lock-meta-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-500);
+  margin-bottom: 2px;
+}
+
+.lock-meta-value {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-900);
+}
+
+.lock-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.lock-evaluator-zone {
+  padding: 24px 32px;
+  background: var(--canvas);
+  border-top: 1px solid var(--line);
+}
+
+.lock-evaluator-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink-900);
+  margin-bottom: 6px;
+}
+
+.lock-evaluator-zone p {
+  font-size: 13px;
+  color: var(--ink-500);
+  margin-bottom: 14px;
+  line-height: 1.55;
+}
+
+.access-denied-strip {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 13px;
+  line-height: 1.5;
+  margin-bottom: 14px;
+}
+
+.evaluator-role-tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+}
+
+.origin-tag {
+  display: inline-block;
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--ink-500);
+}
+
+/* ==========================================================================
    Responsividade
    ========================================================================== */
 @media (max-width: 960px) {

@@ -4,11 +4,12 @@
  * Utiliza Firebase Web SDK (Auth + Firestore Enterprise nomeado) conforme
  * firebase-applet-config.json e firebase-blueprint.json.
  *
- * Garantias:
- *  - signInWithPopup com normalização 127.0.0.1 -> localhost e fallback para preview em iframe
- *  - Listeners onSnapshot restritos dentro de onAuthStateChanged e filtrados por ownerId
- *  - Tratamento estruturado de erros FirestoreErrorInfo
- *  - Validação sincronizada com firebase-blueprint.json e firestore.rules
+ * Modelo de Acesso:
+ *  - Participantes: podem concluir a avaliação sem login; as respostas são
+ *    enviadas via submissão somente-escrita (ownerId = 'candidate_submission')
+ *    sem permissão de leitura, listagem, edição ou exclusão.
+ *  - Avaliador autorizado (joaobosco1349@gmail.com, e-mail verificado):
+ *    acesso exclusivo para visualizar resultados, histórico completo e PDF.
  */
 
 import { initializeApp } from 'firebase/app';
@@ -25,11 +26,11 @@ import {
   doc,
   setDoc,
   deleteDoc,
-  query,
-  where,
   onSnapshot
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
+
+const EVALUATOR_EMAIL = 'joaobosco1349@gmail.com';
 
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -43,6 +44,15 @@ const OperationType = {
   GET: 'get',
   WRITE: 'write'
 };
+
+function isEvaluatorUser(user) {
+  return Boolean(
+    user &&
+      typeof user.email === 'string' &&
+      user.email.toLowerCase() === EVALUATOR_EMAIL &&
+      user.emailVerified === true
+  );
+}
 
 function handleFirestoreError(error, operationType, path) {
   const u = auth.currentUser;
@@ -208,15 +218,15 @@ function detachAssessmentsListener() {
 
 function attachAssessmentsListener(user) {
   detachAssessmentsListener();
-  if (!user) {
+  if (!isEvaluatorUser(user)) {
     cachedAssessments = [];
     emitAssessments();
     return;
   }
 
-  const q = query(collection(db, 'assessments'), where('ownerId', '==', user.uid));
+  const colRef = collection(db, 'assessments');
   assessmentsUnsub = onSnapshot(
-    q,
+    colRef,
     (snapshot) => {
       const items = [];
       snapshot.forEach((docSnap) => {
@@ -252,7 +262,7 @@ function attachAssessmentsListener(user) {
 onAuthStateChanged(auth, (user) => {
   currentUser = user || null;
   emitAuth();
-  if (currentUser) {
+  if (isEvaluatorUser(currentUser)) {
     attachAssessmentsListener(currentUser);
   } else {
     detachAssessmentsListener();
@@ -301,8 +311,55 @@ async function logout() {
 }
 
 /**
- * Salva uma avaliação (em andamento ou concluída + relatório completo) no banco.
- * Se o usuário ainda não estiver autenticado, aciona signInWithPopup primeiro.
+ * Envia uma avaliação concluída por participante (sem login) como registro
+ * somente-escrita na coleção assessments para consulta exclusiva do avaliador.
+ */
+async function submitCandidateAssessment({ participant, answers, results, completedAt }) {
+  const nowIso = new Date().toISOString();
+  const id = generateAssessmentId();
+  const safeAnswers = sanitizeAnswersMap(answers);
+  const answeredCount = Math.min(
+    74,
+    Object.keys(safeAnswers.m1).length +
+      Object.keys(safeAnswers.m2).length +
+      Object.keys(safeAnswers.m3).length +
+      Object.keys(safeAnswers.m4).length
+  );
+  const answersJson = JSON.stringify(safeAnswers).slice(0, 8000);
+  const summary = buildSummaryFromResults(results);
+  const serialized = JSON.stringify(results || {});
+  const reportSnapshot = serialized.length <= 60000 ? serialized : serialized.slice(0, 60000);
+
+  const safeName = clampString(participant?.name || '', 120) || 'Participante';
+  const payload = {
+    ownerId: 'candidate_submission',
+    status: 'completed',
+    stepIndex: 17,
+    answeredCount,
+    participant: {
+      name: safeName,
+      email: clampString(participant?.email || '', 160),
+      role: clampString(participant?.role || '', 120)
+    },
+    answersJson,
+    summary,
+    reportSnapshot,
+    createdAt: clampString(nowIso, 40),
+    updatedAt: clampString(nowIso, 40),
+    completedAt: clampString(completedAt || nowIso, 40)
+  };
+
+  const docPath = `assessments/${id}`;
+  try {
+    await setDoc(doc(db, 'assessments', id), payload);
+    return { id, ...payload, answers: safeAnswers };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, docPath);
+  }
+}
+
+/**
+ * Salva ou atualiza uma avaliação como avaliador autorizado.
  */
 async function saveAssessment({ assessmentId, status, stepIndex, participant, answers, results, createdAt, completedAt }) {
   let user = auth.currentUser;
@@ -311,6 +368,9 @@ async function saveAssessment({ assessmentId, status, stepIndex, participant, an
     if (!user) {
       throw new Error('Autenticação necessária para salvar a avaliação.');
     }
+  }
+  if (!isEvaluatorUser(user)) {
+    throw new Error('Apenas a conta do avaliador autorizado pode salvar ou gerenciar relatórios.');
   }
 
   const nowIso = new Date().toISOString();
@@ -338,13 +398,13 @@ async function saveAssessment({ assessmentId, status, stepIndex, participant, an
   }
 
   const payload = {
-    ownerId: user.uid,
+    ownerId: existing?.ownerId || user.uid,
     status: safeStatus,
     stepIndex: safeStep,
     answeredCount,
     participant: {
-      name: clampString(participant?.name || user.displayName || '', 120),
-      email: clampString(participant?.email || user.email || '', 160),
+      name: clampString(participant?.name || '', 120) || 'Participante',
+      email: clampString(participant?.email || '', 160),
       role: clampString(participant?.role || '', 120)
     },
     answersJson,
@@ -366,8 +426,8 @@ async function saveAssessment({ assessmentId, status, stepIndex, participant, an
 
 async function deleteAssessment(assessmentId) {
   const user = auth.currentUser;
-  if (!user) {
-    throw new Error('É necessário estar autenticado para excluir um registro.');
+  if (!isEvaluatorUser(user)) {
+    throw new Error('Apenas o avaliador autorizado pode excluir registros.');
   }
   const docPath = `assessments/${assessmentId}`;
   try {
@@ -378,12 +438,15 @@ async function deleteAssessment(assessmentId) {
 }
 
 window.AssessmentCloud = {
+  evaluatorEmail: EVALUATOR_EMAIL,
   getUser: () => currentUser,
+  isEvaluator: () => isEvaluatorUser(currentUser),
   getAssessments: () => cachedAssessments,
   isEmbeddedIframe,
   getStandaloneUrl,
   signInWithGoogle,
   logout,
+  submitCandidateAssessment,
   saveAssessment,
   deleteAssessment,
   onAuthChange(cb) {
